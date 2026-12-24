@@ -9,7 +9,13 @@ const Chat = (window.Chat = {
     });
     U.on('presence', () => this.updateHead());
     U.on('db:messages', (p) => this.onChange(p));
-    U.on('resume', () => { if (this.open) { this.load(); this.markSeen(); } });
+    U.on('resume', () => { if (this.open) { this.load(); this.markSeen(); } else this.checkHug(); });
+    this.checkHug();
+  },
+  // a make-up that came while the app was closed: play the hug as soon as the app opens, whatever the screen
+  async checkHug() {
+    const { data } = await U.sb.from('messages').select('*').eq('kind', 'makeup').neq('sender', U.uid).is('seen_at', null).order('created_at', { ascending: false }).limit(1);
+    if (data && data[0]) this.hugFor(data[0]);
   },
 
   async load() {
