@@ -1,4 +1,5 @@
 # Builds an unsigned test copy of the iPhone app (Us.ipa) to install with Sideloadly.
+# If it doesn't finish (no Mac free, or a build error), it starts itself again, up to 50 tries.
 # Sideloadly signs it with your own Apple ID on your computer. Run it by hand from the Actions tab.
 name: Sideload build
 
@@ -6,12 +7,15 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: Mac to build on (macos-15-intel usually has room; macos-15 is faster but often busy)
+        description: Mac to build on
         default: macos-15-intel
+      attempt:
+        description: Try number (it starts itself again when no Mac picks it up, up to 50 tries)
+        default: "1"
 
 concurrency:
-  group: sideload-${{ inputs.runner }}
-  cancel-in-progress: true
+  group: sideload-${{ inputs.runner }}-${{ inputs.attempt }}
+  cancel-in-progress: false
 
 jobs:
   ipa:
@@ -55,3 +59,24 @@ jobs:
           name: Us-ipa
           path: Us.ipa
           retention-days: 14
+
+  # no Mac picked it up, or it failed: start a new try (up to 50)
+  retry:
+    needs: ipa
+    if: always() && needs.ipa.result != 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start the next try
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ inputs.attempt || '1' }}
+          RUNNER: ${{ inputs.runner || 'macos-15-intel' }}
+        run: |
+          if [ "$N" -ge 50 ]; then echo "::warning::Gave up after 50 tries"; exit 0; fi
+          sleep 60
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/sideload.yml/dispatches" \
+            -f ref=main -f "inputs[runner]=$RUNNER" -f "inputs[attempt]=$((N + 1))"
+          echo "Started try $((N + 1))"
+
