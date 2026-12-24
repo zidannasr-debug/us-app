@@ -52,6 +52,8 @@ const TEXTS: Record<string, { ar: [string, string]; en: [string, string] }> = {
   moonboth: { ar: ["Us", "بصّيتوا للقمر في نفس الوقت 🌕✨"], en: ["Us", "You both looked at the moon together 🌕✨"] },
   game: { ar: ["Us", "عايز يلعب معاكي 🎮"], en: ["Us", "Wants to play with you 🎮"] },
   game_f: { ar: ["Us", "عايزة تلعب معاك 🎮"], en: ["Us", "Wants to play with you 🎮"] },
+  upset: { ar: ["Us", "فيه حد زعلان منك 🥺"], en: ["Us", "Someone is upset with you 🥺"] },
+  makeup: { ar: ["Us", "جالك صلح 🤍"], en: ["Us", "Someone made up with you 🤍"] },
   letter: { ar: ["Us", "جواب جديد مستنيك 💌"], en: ["Us", "A new letter is waiting 💌"] },
 };
 

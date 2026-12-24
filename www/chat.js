@@ -35,7 +35,7 @@ const Chat = (window.Chat = {
     if (p.eventType === 'INSERT') {
       if (!this.msgs.some((m) => m.id === row.id)) this.msgs.push(row);
       this.msgs = this.msgs.filter((m) => !(m._tmp && m.sender === row.sender && m.body === row.body && m.kind === row.kind));
-      if (row.sender !== U.uid) { U.partnerTyping = false; if (this.open && !document.hidden) this.markSeen(); else U.beep(880, 120); if (row.kind === 'miss') { U.burst('❤️'); U.haptic('beat'); } }
+      if (row.sender !== U.uid) { U.partnerTyping = false; if (this.open && !document.hidden) this.markSeen(); else U.beep(880, 120); if (row.kind === 'miss') { U.burst('❤️'); U.haptic('beat'); } if (row.kind === 'makeup') { U.burst('🤗'); U.haptic('beat'); } }
     } else if (p.eventType === 'UPDATE') {
       const i = this.msgs.findIndex((m) => m.id === row.id); if (i >= 0) this.msgs[i] = row;
     }
@@ -101,6 +101,7 @@ const Chat = (window.Chat = {
     box.innerHTML = html;
     U.fillMedia(box);
     $$('.msg', box).forEach((el) => (el.onclick = (e) => { if (e.target.tagName !== 'AUDIO') this.menu(+el.dataset.id); }));
+    $$('[data-makeup]', box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); this.makeUp(+b.dataset.makeup); }));
     $$('.quote', box).forEach((q) => (q.onclick = (e) => { e.stopPropagation(); this.jump(+q.dataset.to); }));
     if (toBottom || atBottom) requestAnimationFrame(() => (box.scrollTop = box.scrollHeight));
     const pins = this.msgs.filter((m) => m.pinned && !m.deleted);
@@ -112,18 +113,20 @@ const Chat = (window.Chat = {
   preview(m) {
     if (!m) return '';
     if (m.deleted) return t('deleted');
-    return { image: '📷 ' + t('photo'), voice: '🎤 ' + t('voice'), miss: '❤️' }[m.kind] || (m.body || '').slice(0, 80);
+    return { image: '📷 ' + t('photo'), voice: '🎤 ' + t('voice'), miss: '❤️', upset: '😤', makeup: '🤗' }[m.kind] || (m.body || '').slice(0, 80);
   },
 
   msgHtml(m, byId, isLastMine) {
     const mine = m.sender === U.uid;
     const reacts = Object.values(m.reactions || {});
-    const cls = ['msg', mine ? 'me' : 'them', m.kind === 'miss' ? 'miss' : '', m.kind === 'image' && !m.deleted ? 'media' : '', m.deleted ? 'del' : '', reacts.length ? 'has-react' : ''].join(' ');
+    const cls = ['msg', mine ? 'me' : 'them', ['miss', 'upset', 'makeup'].includes(m.kind) ? 'miss' : '', m.kind === 'image' && !m.deleted ? 'media' : '', m.deleted ? 'del' : '', reacts.length ? 'has-react' : ''].join(' ');
     let body;
     if (m.deleted) body = t('deleted');
     else if (m.kind === 'image') body = m._tmp ? `<div class="muted">${t('loading')}</div>` : `<img class="ph" data-media="${h(m.body)}" alt="">`;
     else if (m.kind === 'voice') body = m._tmp ? `<div class="muted">${t('loading')}</div>` : `<audio controls preload="none" data-media="${h(m.body)}"></audio>`;
     else if (m.kind === 'miss') body = `<span class="h">❤️</span>${h(m.body || '')}`;
+    else if (m.kind === 'upset') body = `<span class="h">😤</span>${h(m.body || '')}${!mine && !m.answered ? `<button class="btn small" data-makeup="${m.id}" style="margin:8px auto 0">${t('makeUp')}</button>` : ''}`;
+    else if (m.kind === 'makeup') body = `<span class="h">🤗</span>${h(m.body || '')}`;
     else body = `<span class="tx">${h(m.body)}</span>`;
     const q = m.reply_to && byId[m.reply_to] ? `<div class="quote" data-to="${m.reply_to}">${h(this.preview(byId[m.reply_to]))}</div>` : '';
     const ticks = mine && isLastMine ? (m.seen_at ? (LANG === 'ar' ? '· اتقرت' : '· Read') : m._tmp ? '' : (LANG === 'ar' ? '· وصلت' : '· Delivered')) : '';
@@ -151,6 +154,16 @@ const Chat = (window.Chat = {
     U.toast(t('loading'));
     try { const path = await U.upload(await U.compress(f), 'chat', 'jpg'); await this.insert('image', path); }
     catch (e) { U.toast(t('error')); }
+  },
+  async sendUpset() {
+    const body = LANG === 'ar' && U.me && U.me.gender === 'f' ? STR.ar.upsetMsg_me_f : t('upsetMsg');
+    await U.sb.from('messages').insert({ kind: 'upset', body });
+    U.push('upset');
+  },
+  async makeUp(id) {
+    await U.sb.from('messages').update({ reactions: { ...((this.msgs.find((m) => m.id === id) || {}).reactions || {}), [U.uid]: '🤍' } }).eq('id', id);
+    await U.sb.from('messages').insert({ kind: 'makeup', body: t('makeUpDone'), reply_to: id });
+    U.push('makeup'); U.burst('🤗'); U.haptic('beat');
   },
   async sendMiss() {
     await U.sb.from('messages').insert({ kind: 'miss', body: tMe('missYou') });

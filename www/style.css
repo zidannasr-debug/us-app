@@ -219,3 +219,14 @@ h3 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
 @keyframes glow { 50% { box-shadow: 0 0 50px 6px rgba(255,214,10,.55) } }
 #burst { position: fixed; inset: 0; pointer-events: none; z-index: 70; display: grid; place-items: center; font-size: 110px; animation: burst 1.4s forwards; }
 @keyframes burst { 0% { transform: scale(.3); opacity: 0 } 25% { transform: scale(1.1); opacity: 1 } 100% { transform: scale(1.4); opacity: 0 } }
+
+/* upset-with-you screen */
+.punch-wrap { position: relative; flex: 1; background: linear-gradient(180deg, color-mix(in srgb, var(--red) 18%, var(--bg)), var(--bg)); overflow: hidden; }
+#pc { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: manipulation; }
+.punch-top { position: absolute; top: 0; left: 0; right: 0; padding: calc(var(--sat) + 10px) 16px 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.punch-meter { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.punch-meter .bar { width: 110px; height: 8px; border-radius: 4px; background: var(--fill2); overflow: hidden; }
+.punch-meter .bar i { display: block; height: 100%; background: var(--red); border-radius: 4px; transition: width .2s; }
+.punch-count { position: absolute; top: calc(var(--sat) + 54px); left: 0; right: 0; text-align: center; font-size: 44px; font-weight: 800; color: var(--red); font-variant-numeric: tabular-nums; pointer-events: none; }
+.punch-hint { position: absolute; bottom: 30px; left: 0; right: 0; text-align: center; color: var(--muted); pointer-events: none; }
+.punch-done { position: absolute; bottom: 22px; left: 24px; right: 24px; width: auto; }
