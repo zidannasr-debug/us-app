@@ -162,7 +162,7 @@ const U = (window.U = {
 
   // ---------- navigation ----------
   renderTabs() {
-    const tabs = [['home', 'home'], ['chat', 'chat'], ['calls', 'phone'], ['memories', 'photo'], ['more', 'more']];
+    const tabs = [['home', 'home'], ['chat', 'chat'], ['parrot', 'parrot'], ['calls', 'phone'], ['memories', 'photo'], ['more', 'more']];
     const nav = $('#tabs');
     nav.classList.remove('hidden');
     nav.innerHTML = tabs.map(([k, ic]) => { const on = this.tab === k || (k === 'more' && !tabs.some((x) => x[0] === this.tab)); return `<button data-k="${k}" class="${on ? 'on' : ''}">${I(on ? ic + 'F' : ic)}${t(k)}${k === 'chat' && this.unread ? `<span class="badge">${this.unread}</span>` : ''}</button>`; }).join('');
@@ -440,7 +440,7 @@ U.screens.home = async (v) => {
   $('#miss').onclick = () => Chat.sendMiss();
   $('#touchB').onclick = () => Extras.touch();
   Extras.distanceCard($('#distCard'));
-  if (window.Pet) Pet.card($('#petCard'));
+  if (window.Parrot) Parrot.card($('#petCard'));
 };
 
 function editDate(key, cur) {
@@ -460,7 +460,7 @@ U.on('profiles', () => { if (U.tab === 'home') U.go('home'); });
 U.screens.more = (v) => {
   const cell = ([k, ic, col, l]) => `<button class="cell" data-k="${k}"><span class="sq" style="background:var(--${col})">${I(ic)}</span><span class="grow">${l}</span>${I('chevron', 18, 'chev')}</button>`;
   const g1 = [['games', 'game', 'green', t('games')], ['star', 'starF', 'indigo', t('star')], ['moon', 'moonF', 'teal', t('moon')]];
-  const g0 = [['pet', 'paw', 'orange', t('ourPet')], ['walkie', 'radio', 'teal', t('walkie')]];
+  const g0 = [['walkie', 'radio', 'teal', t('walkie')]];
   const g2 = [['letters', 'envelope', 'pink', t('letters')], ['dreams', 'list', 'orange', t('dreams')], ['touch', 'hand', 'blue', t('touch')], ['punch', 'fist', 'red', t('punch')], ['makeup', 'hug', 'pink', t('makeUpIcon')]];
   const g3 = [['profile', 'gear', 'gray', t('settings')]];
   v.innerHTML = `${U.title(t('more'))}<div class="group">${g0.map(cell).join('')}</div><div class="group">${g1.map(cell).join('')}</div><div class="group">${g2.map(cell).join('')}</div><div class="group">${g3.map(cell).join('')}</div>`;

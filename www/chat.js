@@ -164,7 +164,7 @@ const Chat = (window.Chat = {
     if (row && !this.msgs.some((m) => m.id === row.id)) this.msgs.push(row);
     if (this.open) this.render(true);
     U.push(kind === 'miss' ? 'miss' : 'message');
-    if (window.Pet) Pet.chatted().catch(() => {});
+    if (window.Parrot) Parrot.chatted().catch(() => {});
   },
   sendText() {
     const inp = $('#cIn'); const txt = inp.value.trim(); if (!txt) return;

@@ -1,0 +1,315 @@
+// Our parrot: an African grey that lives in its own little room, moves around, talks, and learns words you both teach it.
+// Food, joy and a clean room fall with time; a hungry or sad parrot won't learn. Care gives XP, levels unlock new tricks.
+const Parrot = (window.Parrot = {
+  H: { hunger: 18, joy: 24, clean: 60 }, // hours from full to empty
+  st: null,
+  def() { return { name: LANG === 'ar' ? 'كوكو' : 'Koko', hunger: 85, joy: 85, clean: 100, at: Date.now(), xp: 0, words: [], last: null }; },
+  async load() {
+    const { data } = await U.sb.from('settings').select('value').eq('key', 'parrot').maybeSingle();
+    try { this.st = data && data.value ? JSON.parse(data.value) : null; } catch (e) { this.st = null; }
+    if (!this.st) this.st = this.def();
+    this.st.words = this.st.words || [];
+    return this.st;
+  },
+  now(s = this.st) {
+    const hrs = (Date.now() - s.at) / 3600000, f = (k) => Math.max(0, s[k] - (100 / this.H[k]) * hrs);
+    return { hunger: f('hunger'), joy: f('joy'), clean: f('clean') };
+  },
+  level(s = this.st) { return Math.floor(Math.sqrt((s.xp || 0) / 20)) + 1; },
+  nextAt(l) { return 20 * l * l; }, // xp needed for level l+1
+  slots(s = this.st) { return 1 + this.level(s); },
+  asleep() { const h = new Date().getHours(); return h >= 23 || h < 7; },
+  mood(s = this.st) {
+    const n = this.now(s);
+    if (this.asleep() && n.hunger > 20) return 'sleep';
+    if (n.hunger < 30) return 'hungry';
+    if (n.clean < 25) return 'dirty';
+    if (n.joy < 30) return 'sad';
+    return 'happy';
+  },
+  canLearn(s = this.st) { const n = this.now(s); return n.hunger >= 30 && n.joy >= 30 && !this.asleep(); },
+  UNLOCKS: [[2, 'dance'], [3, 'mimic'], [4, 'callName'], [5, 'whistle'], [6, 'fly'], [8, 'sing']],
+  has(trick, s = this.st) { const u = this.UNLOCKS.find((x) => x[1] === trick); return !u || this.level(s) >= u[0]; },
+  async save(type, d = {}) {
+    const s = this.st, n = this.now(s);
+    s.hunger = Math.max(0, Math.min(100, n.hunger + (d.hunger || 0))); s.joy = Math.max(0, Math.min(100, n.joy + (d.joy || 0))); s.clean = Math.max(0, Math.min(100, n.clean + (d.clean || 0)));
+    s.at = Date.now(); s.xp = (s.xp || 0) + (d.xp || 0);
+    if (type) s.last = { by: U.uid, type, at: Date.now(), word: d.word || null };
+    await U.setSetting('parrot', JSON.stringify(s));
+    return s;
+  },
+  async act(type, d) { await this.load(); const before = this.level(); await this.save(type, d); return { s: this.st, up: this.level() > before }; },
+  async chatted() {
+    const k = 'us_parrot_chat'; let last = 0; try { last = +localStorage.getItem(k) || 0; } catch (e) {}
+    if (Date.now() - last < 3600000) return;
+    try { localStorage.setItem(k, String(Date.now())); } catch (e) {}
+    await this.act('chat', { joy: 8, xp: 4 });
+  },
+
+  // ---------- voice ----------
+  ac() { return U._ac || (U._ac = new (window.AudioContext || window.webkitAudioContext)()); },
+  squawk() { try { const ac = this.ac(), t0 = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter(); o.type = 'sawtooth'; o.frequency.setValueAtTime(1300, t0); o.frequency.linearRampToValueAtTime(2300, t0 + 0.08); o.frequency.linearRampToValueAtTime(1100, t0 + 0.22); f.type = 'bandpass'; f.frequency.value = 2000; f.Q.value = 3; g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.08, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.25); o.connect(f); f.connect(g); g.connect(ac.destination); o.start(t0); o.stop(t0 + 0.26); } catch (e) {} },
+  whistle() { try { const ac = this.ac(), t0 = ac.currentTime; [[1800, 0], [2400, 0.18], [2000, 0.36], [2800, 0.5], [2200, 0.7]].forEach(([fq, d]) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(fq, t0 + d); o.frequency.exponentialRampToValueAtTime(fq * 1.15, t0 + d + 0.14); g.gain.setValueAtTime(0.0001, t0 + d); g.gain.linearRampToValueAtTime(0.06, t0 + d + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.16); o.connect(g); g.connect(ac.destination); o.start(t0 + d); o.stop(t0 + d + 0.17); }); } catch (e) {} },
+  // say a word: in the recorded voice of whoever taught it, pitched up like a parrot, or with the phone's voice
+  async say(w) {
+    if (w.path) {
+      const url = await U.mediaUrl(w.path); if (!url) return;
+      const a = new Audio(url); a.playsInline = true; a.preservesPitch = false; a.webkitPreservesPitch = false; a.mozPreservesPitch = false; a.playbackRate = 1.3;
+      return new Promise((res) => { a.onended = a.onerror = res; a.play().catch(res); });
+    }
+    if (!('speechSynthesis' in window)) return;
+    return new Promise((res) => { const u = new SpeechSynthesisUtterance(w.text); u.lang = /[\u0600-\u06FF]/.test(w.text) ? 'ar-EG' : 'en-US'; u.pitch = 1.9; u.rate = 1.05; u.onend = u.onerror = res; speechSynthesis.cancel(); speechSynthesis.speak(u); setTimeout(res, 4000); });
+  },
+
+  // ---------- the parrot drawing (original) ----------
+  svg(cls = '') {
+    return `<svg viewBox="0 0 120 140" class="parrot ${cls}">
+      <g class="tail"><path d="M40 96 C30 112 26 124 24 136 L34 134 L38 122 L42 132 L50 128 C50 116 50 106 50 100 Z" fill="#d7263d"/><path d="M34 134 L38 122 L42 132" stroke="#a51a2c" stroke-width="1.5" fill="none"/></g>
+      <g class="bodyp"><path d="M38 100 C26 80 34 52 58 48 C80 46 86 66 82 86 C78 104 62 114 50 112 Z" fill="#9ea4aa"/>
+        <path d="M60 58 C74 60 78 78 72 94 C68 104 60 108 54 106 C64 94 66 74 60 58 Z" fill="#c3c8cd"/>
+        <path d="M62 66 q5 2 8 0 M60 74 q6 2 10 0 M59 82 q6 2 10 0 M58 90 q5 2 9 0" stroke="#aeb3b8" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+        <g class="feet"><path d="M50 110 l-4 8 M50 110 l2 9 M60 108 l-2 10 M60 108 l4 9" stroke="#6b6f74" stroke-width="3" stroke-linecap="round"/></g></g>
+      <g class="wing"><path d="M44 62 C30 70 28 92 38 104 C46 112 56 104 58 92 C60 78 56 64 44 62 Z" fill="#7d848b"/><path d="M38 76 q8 4 16 2 M36 86 q9 4 18 1 M38 96 q8 3 14 0" stroke="#686e75" stroke-width="1.6" fill="none" stroke-linecap="round"/></g>
+      <g class="head"><circle cx="70" cy="38" r="21" fill="#a7adb3"/>
+        <path d="M58 26 q4 -2 8 0 M56 34 q4 -2 8 0" stroke="#959ba1" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+        <ellipse cx="80" cy="37" rx="11" ry="9" fill="#f1f1f1"/>
+        <g class="eye"><circle cx="81" cy="35" r="4.2" fill="#f3e6b0"/><circle cx="81.6" cy="35" r="2.4" fill="#111"/><circle cx="82.5" cy="34" r=".9" fill="#fff"/></g>
+        <path class="lid" d="M76.8 35 a4.2 4.2 0 0 1 8.4 0 z" fill="#d9dcdf"/>
+        <g class="beak"><path d="M88 31 C97 30 101 38 98 48 C96 44 92 41 88 41 Z" fill="#1d1f22"/><path class="jaw" d="M88 41 C92 42 95 45 95 48 C92 49 89 47 87 44 Z" fill="#33363a"/></g>
+        <g class="zz"><text x="94" y="16">z</text><text x="102" y="8">z</text></g>
+      </g>
+    </svg>`;
+  },
+  icon() { return `<svg viewBox="0 0 24 24" width="24" height="24" class="ic"><path d="M9 21c-2-2-3-5-2-8 1-3 4-5 7-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="14" cy="7" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M17.5 6.2c1.6-.2 2.8 1 2.6 2.8-.6-.6-1.4-1-2.4-1" fill="currentColor"/><circle cx="15" cy="6.6" r=".9" fill="currentColor"/><path d="M8 20l-2 2M10 21l-1 2" stroke="#ff3b30" stroke-width="2" stroke-linecap="round"/></svg>`; },
+  bar(v, color, label) { return `<div class="pet-bar"><span>${label}</span><div><i style="width:${Math.round(v)}%;background:${color}"></i></div></div>`; },
+  async card(el) {
+    if (!el) return;
+    await this.load(); const n = this.now(), m = this.mood();
+    el.innerHTML = `<div class="pet-mini"><div class="pm-pic">${this.svg('mini m-' + m)}</div><div class="grow"><b>${h(this.st.name)}</b> <span class="pet-lvl">⭐ ${this.level()}</span><div class="muted">${t('pr_' + m)}</div>${this.bar(n.hunger, '#ff9f0a', '🌰')}${this.bar(n.joy, '#ff375f', '💗')}</div>${I('chevron', 18, 'chev')}</div>`;
+    el.onclick = () => U.go('parrot');
+  },
+});
+
+U.screens.parrot = async (v) => {
+  v.className = 'screen parrot-screen';
+  v.innerHTML = `<div class="pr-head"><div><div class="pr-name" id="prn"></div><div class="muted" id="prm"></div></div><div class="pr-lvl" id="prl"></div></div>
+    <div class="pr-room" id="room">
+      <svg class="pr-bg" viewBox="0 0 360 420" preserveAspectRatio="none" id="rbg"></svg>
+      <div class="pr-bird" id="bird">${Parrot.svg()}<div class="pr-bubble hidden" id="bub"></div></div>
+      <div class="pr-fx" id="rfx"></div>
+    </div>
+    <div class="card pr-stats" id="pst"></div>
+    <div class="pet-acts"><button class="pet-btn" id="aF"><span>🌰</span>${t('prFeed')}</button><button class="pet-btn" id="aP"><span>🔔</span>${t('prPlay')}</button><button class="pet-btn" id="aC"><span>🧽</span>${t('prClean')}</button><button class="pet-btn" id="aT"><span>🎤</span>${t('prTalk')}</button></div>
+    <h2 style="display:flex;align-items:center">${t('prWords')}<span class="muted" id="wslots" style="font-size:14px;margin-inline-start:8px"></span><button class="link" id="aW" style="margin-inline-start:auto">${I('plus', 26)}</button></h2>
+    <div class="group" id="wl"></div>
+    <h2>${t('prTricks')}</h2><div class="pr-tricks" id="tr"></div>`;
+  let st = await Parrot.load(), spot = 'perch', facing = 1, alive = true, busy = false;
+  const room = $('#room'), bird = $('#bird');
+
+  // ---------- the room ----------
+  const SPOTS = { perch: [78, 214], swing: [196, 168], bowl: [290, 352], water: [236, 356], ladder: [322, 246], floor: [150, 392], sill: [86, 112] };
+  const drawRoom = () => {
+    const night = Parrot.asleep(), dirty = Parrot.now(st).clean < 40;
+    $('#rbg').innerHTML = `<defs><linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${night ? '#2b3150' : '#fff4e6'}"/><stop offset="1" stop-color="${night ? '#1c2036' : '#f9dcc0'}"/></linearGradient>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${night ? '#0b1030' : '#7ec8ff'}"/><stop offset="1" stop-color="${night ? '#27305a' : '#c9ecff'}"/></linearGradient>
+        <linearGradient id="wood" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a86a3d"/><stop offset="1" stop-color="#8a5329"/></linearGradient></defs>
+      <rect width="360" height="420" fill="url(#wall)"/>
+      <rect y="372" width="360" height="48" fill="${night ? '#3a2c26' : '#c99a6b'}"/><path d="M0 372 H360" stroke="${night ? '#2a1f1a' : '#a87b50'}" stroke-width="3"/>
+      <g><rect x="22" y="22" width="128" height="92" rx="8" fill="url(#sky)" stroke="#fff" stroke-width="6"/><path d="M86 22 V114 M22 68 H150" stroke="#fff" stroke-width="4"/>
+        ${night ? '<circle cx="118" cy="46" r="11" fill="#fff6cc"/><circle cx="112" cy="42" r="10" fill="#0e1436"/><circle cx="44" cy="40" r="1.5" fill="#fff"/><circle cx="64" cy="54" r="1.2" fill="#fff"/><circle cx="132" cy="88" r="1.3" fill="#fff"/>' : '<circle cx="118" cy="46" r="12" fill="#ffd23f"/><ellipse cx="54" cy="92" rx="18" ry="7" fill="#fff" opacity=".9"/><ellipse cx="66" cy="88" rx="12" ry="7" fill="#fff" opacity=".9"/>'}
+        <rect x="14" y="112" width="144" height="10" rx="4" fill="#e9d2b6"/></g>
+      <g><rect x="74" y="214" width="8" height="160" fill="url(#wood)"/><rect x="38" y="210" width="80" height="9" rx="4.5" fill="url(#wood)"/><ellipse cx="78" cy="374" rx="34" ry="6" fill="#7a4a24"/></g>
+      <g class="swingg"><path d="M196 0 V150 M172 150 L196 112 L220 150" stroke="#b8925f" stroke-width="2.5" fill="none"/><path d="M164 106 a32 32 0 0 1 64 0" stroke="#e05a47" stroke-width="5" fill="none"/><rect x="166" y="166" width="60" height="7" rx="3.5" fill="url(#wood)"/><path d="M168 166 V150 M224 166 V150" stroke="#b8925f" stroke-width="2.5"/>
+        <g class="bell"><path d="M236 112 v14" stroke="#b8925f" stroke-width="2"/><path d="M228 140 q8 -18 16 0 z" fill="#ffd23f" stroke="#c79100" stroke-width="1.5"/><circle cx="236" cy="142" r="2.4" fill="#c79100"/></g></g>
+      <g><path d="M308 200 V372 M336 200 V372" stroke="url(#wood)" stroke-width="6"/>${[220, 248, 276, 304, 332, 360].map((y) => `<path d="M308 ${y} H336" stroke="#8a5329" stroke-width="5" stroke-linecap="round"/>`).join('')}</g>
+      <g><ellipse cx="236" cy="372" rx="26" ry="7" fill="#4d9dff"/><path d="M210 362 h52 l-6 12 h-40 z" fill="#4d9dff"/><ellipse cx="236" cy="363" rx="24" ry="4" fill="#bfe3ff"/></g>
+      <g><path d="M262 360 h56 l-7 14 h-42 z" fill="#ff9f0a"/><ellipse cx="290" cy="360" rx="28" ry="5" fill="#ffc46b"/>${Parrot.now(st).hunger > 30 ? '<circle cx="280" cy="357" r="3" fill="#a0642c"/><circle cx="290" cy="355" r="3" fill="#c88a4a"/><circle cx="299" cy="357" r="3" fill="#a0642c"/><circle cx="286" cy="358" r="2.5" fill="#e1b07a"/>' : ''}</g>
+      ${dirty ? '<g fill="#8b8f95" opacity=".7"><ellipse cx="120" cy="392" rx="4" ry="2.5"/><ellipse cx="190" cy="400" rx="3" ry="2"/><ellipse cx="60" cy="398" rx="3.5" ry="2"/><ellipse cx="160" cy="384" rx="2.5" ry="1.8"/></g><text x="104" y="385" font-size="10" opacity=".6">〰</text>' : ''}
+      ${night ? '<rect width="360" height="420" fill="#0b0f25" opacity=".35"/>' : ''}`;
+  };
+  // place the bird with its feet on a spot
+  const W = 112, Hh = 131;
+  const px = (s) => { const r = room.getBoundingClientRect(), k = r.width / 360, [x, y] = SPOTS[s]; return { x: x * k - (W * k) / 2, y: y * (r.height / 420) - Hh * k * 0.86, k }; };
+  const place = (s) => { const p = px(s); bird.style.width = W * p.k + 'px'; bird.style.height = Hh * p.k + 'px'; bird.style.transform = `translate(${p.x}px, ${p.y}px)`; bird.dataset.spot = s; bird.querySelector('.parrot').style.transform = `scaleX(${facing})`; room.classList.toggle('swinging', s === 'swing'); };
+  const goTo = (s, fly) => new Promise((res) => {
+    if (s === spot) return res();
+    const a = px(spot), b = px(s);
+    facing = b.x >= a.x ? 1 : -1; bird.querySelector('.parrot').style.transform = `scaleX(${facing})`;
+    room.classList.remove('swinging');
+    const far = Math.hypot(b.x - a.x, b.y - a.y), flying = fly || Parrot.has('fly', st) || far > 120;
+    bird.classList.add(flying ? 'flying' : 'walking');
+    const mid = { x: (a.x + b.x) / 2, y: Math.min(a.y, b.y) - (flying ? 60 : 8) };
+    const an = bird.animate([{ transform: `translate(${a.x}px, ${a.y}px)` }, { transform: `translate(${mid.x}px, ${mid.y}px)` }, { transform: `translate(${b.x}px, ${b.y}px)` }], { duration: Math.max(700, far * (flying ? 3.2 : 9)), easing: 'ease-in-out' });
+    an.onfinish = () => { spot = s; place(s); bird.classList.remove('flying', 'walking'); res(); };
+  });
+  const bubble = (txt, ms = 2200) => { const b = $('#bub'); if (!b) return; b.textContent = txt; b.classList.remove('hidden'); clearTimeout(b._t); b._t = setTimeout(() => b.classList.add('hidden'), ms); };
+  const fx = (emoji, n = 5) => { const f = $('#rfx'); if (!f) return; const r = bird.getBoundingClientRect(), rr = room.getBoundingClientRect(); for (let i = 0; i < n; i++) { const s = document.createElement('span'); s.textContent = emoji; s.style.left = r.left - rr.left + r.width * (0.2 + Math.random() * 0.6) + 'px'; s.style.top = r.top - rr.top + r.height * 0.3 + 'px'; s.style.animationDelay = i * 0.08 + 's'; f.appendChild(s); setTimeout(() => s.remove(), 1700); } };
+  const pose = (cls, ms = 1200) => { bird.classList.add(cls); setTimeout(() => bird.classList.remove(cls), ms); };
+  const talk = async (w) => { bird.classList.add('talking'); bubble(w.text, 2600); await Parrot.say(w); bird.classList.remove('talking'); };
+
+  // ---------- panels ----------
+  const panels = () => {
+    const n = Parrot.now(st), m = Parrot.mood(st), L = Parrot.level(st), xp = st.xp || 0, from = Parrot.nextAt(L - 1), to = Parrot.nextAt(L);
+    $('#prn').textContent = st.name; $('#prm').textContent = t('pr_' + m);
+    $('#prl').innerHTML = `<b>⭐ ${t('petLevel')} ${L}</b><div class="xp"><i style="width:${Math.min(100, ((xp - from) / (to - from)) * 100)}%"></i></div><small>${xp - from}/${to - from} XP</small>`;
+    $('#pst').innerHTML = Parrot.bar(n.hunger, '#ff9f0a', '🌰 ' + t('petHunger')) + Parrot.bar(n.joy, '#ff375f', '💗 ' + t('petJoy')) + Parrot.bar(n.clean, '#30b0c7', '✨ ' + t('prCleanBar')) + (st.last ? `<div class="muted" style="font-size:13px;margin-top:6px">${st.last.by === U.uid ? t('you') : h(U.partnerName())} · ${t('prDid_' + st.last.type)}${st.last.word ? ` «${h(st.last.word)}»` : ''} · ${U.ago(st.last.at)}</div>` : '');
+    $('#wslots').textContent = `${st.words.length}/${Parrot.slots(st)}`;
+    $('#wl').innerHTML = st.words.length ? st.words.map((w, i) => `<div class="cell plain pr-word"><button class="pr-say" data-s="${i}" ${w.prog >= 100 ? '' : 'disabled'}>${w.prog >= 100 ? '🦜' : '🥚'}</button><div class="grow"><div>${h(w.text)} ${w.path ? '🎙️' : ''}</div><div class="pr-prog"><i style="width:${w.prog}%"></i></div><div class="muted" style="font-size:12px">${w.prog >= 100 ? t('prLearned') : `${Math.round(w.prog)}% · ${t('prBy')} ${w.by === U.uid ? t('you') : h(U.partnerName())}`}</div></div>${w.prog < 100 ? `<button class="btn small" data-t="${i}">${t('prTeach')}</button>` : ''}<button class="muted" data-x="${i}">${I('x', 16)}</button></div>`).join('') : `<div class="cell plain muted">${t('prNoWords')}</div>`;
+    $$('[data-s]', v).forEach((b) => (b.onclick = () => talk(st.words[+b.dataset.s])));
+    $$('[data-t]', v).forEach((b) => (b.onclick = () => teach(+b.dataset.t)));
+    $$('[data-x]', v).forEach((b) => (b.onclick = async () => { if (!confirm(t('confirmDelete'))) return; await Parrot.load(); const [w] = Parrot.st.words.splice(+b.dataset.x, 1); if (w && w.path) U.sb.storage.from('media').remove([w.path]); st = await Parrot.save(null); panels(); }));
+    $('#tr').innerHTML = Parrot.UNLOCKS.map(([l, k]) => { const on = L >= l; return `<button class="pr-trick ${on ? 'on' : ''}" data-k="${k}" ${on ? '' : 'disabled'}><span>${{ dance: '💃', mimic: '🎙️', callName: '📣', whistle: '🎵', fly: '🕊️', sing: '🎶' }[k]}</span>${t('trick_' + k)}<small>${on ? t('prTryIt') : `🔒 ${t('petLevel')} ${l}`}</small></button>`; }).join('');
+    $$('.pr-trick.on', v).forEach((b) => (b.onclick = () => trick(b.dataset.k)));
+    room.classList.toggle('night', Parrot.asleep());
+    [...bird.classList].filter((c) => c.startsWith('m-')).forEach((c) => bird.classList.remove(c)); bird.classList.add('m-' + m);
+  };
+  const levelUp = () => { fx('⭐', 10); Parrot.whistle(); const L = Parrot.level(st), u = Parrot.UNLOCKS.find((x) => x[0] === L); U.toast(`⭐ ${t('petLevel')} ${L}!${u ? ' · ' + t('trick_' + u[1]) + ' 🔓' : ''}`, 3500); };
+  const did = async (type, d, then) => { if (busy) return; busy = true; const r = await Parrot.act(type, d); st = r.s; panels(); drawRoom(); if (then) await then(); if (r.up) levelUp(); busy = false; };
+
+  // ---------- care ----------
+  $('#aF').onclick = async () => {
+    if (Parrot.now(st).hunger > 92) { Parrot.squawk(); return bubble(t('prFull')); }
+    await goTo('bowl'); pose('eating', 2000); fx('🌰', 3);
+    await did('feed', { hunger: 35, joy: 4, xp: 5 }, () => new Promise((r) => setTimeout(r, 1500)));
+    Parrot.squawk(); goTo('perch');
+  };
+  $('#aP').onclick = async () => {
+    if (Parrot.asleep()) return U.toast(t('prSleeping'));
+    await goTo('swing'); room.classList.add('ring'); setTimeout(() => room.classList.remove('ring'), 1600); fx('💗', 5); Parrot.squawk();
+    await did('play', { joy: 18, hunger: -3, xp: 8 });
+  };
+  $('#aC').onclick = async () => {
+    if (Parrot.now(st).clean > 95) return U.toast(t('prAlreadyClean'));
+    const s = document.createElement('div'); s.className = 'pr-sponge'; s.textContent = '🧽'; room.appendChild(s); setTimeout(() => s.remove(), 1600);
+    fx('✨', 8); await did('clean', { clean: 100, joy: 4, xp: 6 });
+  };
+  // talk to it: hold to record; from level 3 it repeats you back
+  const talkBtn = $('#aT'); let rec = null, chunks = [], stream = null;
+  talkBtn.onpointerdown = async (e) => {
+    e.preventDefault(); if (rec || Parrot.asleep()) return Parrot.asleep() && U.toast(t('prSleeping'));
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm';
+      rec = new MediaRecorder(stream, { mimeType: mime }); chunks = [];
+      rec.ondataavailable = (ev) => ev.data.size && chunks.push(ev.data);
+      rec.onstop = async () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        bird.classList.remove('listening');
+        if (!chunks.length) return;
+        await did('talk', { joy: 6, xp: 3 });
+        if (Parrot.has('mimic', st)) {
+          const url = URL.createObjectURL(new Blob(chunks, { type: mime }));
+          const a = new Audio(url); a.preservesPitch = false; a.webkitPreservesPitch = false; a.playbackRate = 1.35;
+          bird.classList.add('talking'); bubble('🎶'); await new Promise((r) => { a.onended = a.onerror = r; setTimeout(() => a.play().catch(r), 400); }); bird.classList.remove('talking');
+        } else { Parrot.squawk(); bubble('?!'); pose('tilt'); }
+      };
+      rec.start(); bird.classList.add('listening'); talkBtn.classList.add('rec');
+    } catch (err) { U.toast(t('error')); }
+  };
+  const stopTalk = () => { if (!rec) return; const r = rec; rec = null; talkBtn.classList.remove('rec'); r.stop(); };
+  talkBtn.onpointerup = talkBtn.onpointerleave = talkBtn.onpointercancel = stopTalk;
+
+  // ---------- teaching words ----------
+  $('#aW').onclick = () => {
+    if (st.words.length >= Parrot.slots(st)) return U.toast(t('prSlotsFull'), 3000);
+    let blob = null, mime = '';
+    U.sheet(`<h3>${t('prNewWord')}</h3><div class="muted" style="margin-bottom:10px">${t('prNewHelp')}</div><input id="ww" placeholder="${t('prWordPh')}" maxlength="40">
+      <button class="btn ghost" id="wrec" style="margin-top:10px">${I('mic', 20)} ${t('prRecordIt')}</button><div class="muted center" id="wst" style="margin-top:6px"></div>
+      <button class="btn" id="wsv" style="margin-top:10px">${t('save')}</button>`, (s, close) => {
+      let r = null, ch = [], strm = null;
+      $('#wrec', s).onclick = async () => {
+        if (r) { r.stop(); return; }
+        try {
+          strm = await navigator.mediaDevices.getUserMedia({ audio: true });
+          mime = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm';
+          r = new MediaRecorder(strm, { mimeType: mime }); ch = [];
+          r.ondataavailable = (ev) => ev.data.size && ch.push(ev.data);
+          r.onstop = () => { strm.getTracks().forEach((tr) => tr.stop()); r = null; blob = ch.length ? new Blob(ch, { type: mime }) : null; $('#wrec', s).classList.remove('rec'); $('#wst', s).textContent = blob ? t('prRecorded') : ''; };
+          r.start(); $('#wrec', s).classList.add('rec'); $('#wst', s).textContent = t('prRecording'); setTimeout(() => r && r.stop(), 4000);
+        } catch (e) { U.toast(t('error')); }
+      };
+      $('#wsv', s).onclick = async () => {
+        const text = $('#ww', s).value.trim(); if (!text) return;
+        $('#wsv', s).disabled = true;
+        let path = null;
+        try { if (blob) path = await U.upload(blob, 'parrot', mime.includes('mp4') ? 'm4a' : 'webm'); } catch (e) {}
+        await Parrot.load(); Parrot.st.words.push({ id: Date.now(), text, path, by: U.uid, prog: 0, taughtAt: 0 });
+        st = await Parrot.save('newword', { word: text, xp: 2 }); close(); panels();
+      };
+    });
+  };
+  const teach = async (i) => {
+    if (busy) return;
+    if (!Parrot.canLearn(st)) { Parrot.squawk(); return U.toast(Parrot.asleep() ? t('prSleeping') : t('prCantLearn'), 3500); }
+    const w = st.words[i]; if (!w) return;
+    const wait = 30 * 60000 - (Date.now() - (w.taughtAt || 0));
+    if (wait > 0) return U.toast(t('prTeachLater').replace('{m}', Math.ceil(wait / 60000)), 3000);
+    busy = true;
+    await goTo('perch'); bird.classList.add('listening');
+    if (w.path) { const url = await U.mediaUrl(w.path); await new Promise((r) => { const a = new Audio(url); a.onended = a.onerror = r; a.play().catch(r); }); }
+    else await new Promise((r) => { if (!('speechSynthesis' in window)) return r(); const u = new SpeechSynthesisUtterance(w.text); u.lang = /[\u0600-\u06FF]/.test(w.text) ? 'ar-EG' : 'en-US'; u.onend = u.onerror = r; speechSynthesis.speak(u); setTimeout(r, 3500); });
+    bird.classList.remove('listening'); pose('tilt', 900);
+    const n = Parrot.now(st), gain = Math.round(18 + (n.joy / 100) * 10 + Parrot.level(st) * 2);
+    await Parrot.load(); const ww = Parrot.st.words.find((x) => x.id === w.id); if (!ww) { busy = false; return; }
+    ww.prog = Math.min(100, (ww.prog || 0) + gain); ww.taughtAt = Date.now();
+    const before = Parrot.level(Parrot.st);
+    st = await Parrot.save(ww.prog >= 100 ? 'learned' : 'teach', { joy: 5, xp: ww.prog >= 100 ? 25 : 10, word: ww.text });
+    busy = false; panels();
+    if (ww.prog >= 100) { fx('🎉', 10); setTimeout(() => talk(ww), 500); U.toast(`🦜 ${t('prJustLearned')} «${ww.text}»`, 3500); }
+    else { Parrot.squawk(); bubble(`${Math.round(ww.prog)}%`); }
+    if (Parrot.level(st) > before) levelUp();
+  };
+
+  // ---------- tricks ----------
+  const trick = async (k) => {
+    if (Parrot.asleep()) return U.toast(t('prSleeping'));
+    if (k === 'dance') { await goTo('perch'); bird.classList.add('dance'); const beat = setInterval(() => U.beep(220 + Math.random() * 220, 90), 300); setTimeout(() => { bird.classList.remove('dance'); clearInterval(beat); }, 4000); fx('🎵', 6); }
+    if (k === 'mimic') U.toast(t('prMimicHint'), 3000);
+    if (k === 'callName') { const nm = U.partnerName(); await talk({ text: `${nm}! ${nm}!` }); }
+    if (k === 'whistle') { pose('talking', 1000); Parrot.whistle(); fx('🎵', 4); }
+    if (k === 'fly') { for (const s of ['sill', 'ladder', 'swing', 'perch']) await goTo(s, true); }
+    if (k === 'sing') { const ws = st.words.filter((w) => w.prog >= 100); bird.classList.add('dance'); Parrot.whistle(); for (const w of ws.slice(0, 3)) await talk(w); bird.classList.remove('dance'); if (!ws.length) bubble('🎶 la la la'); }
+  };
+
+  // ---------- life: it wanders around and chats by itself ----------
+  bird.onclick = async () => {
+    if (Parrot.asleep()) { bubble('Zzz'); return; }
+    const learned = st.words.filter((w) => w.prog >= 100);
+    pose('bob', 800);
+    if (learned.length && Math.random() < 0.7) talk(learned[Math.floor(Math.random() * learned.length)]); else { Parrot.squawk(); bubble(['!', '♪', '?', '❤️'][Math.floor(Math.random() * 4)], 1200); }
+    if (Date.now() - (bird._pet || 0) > 15000) { bird._pet = Date.now(); did('pet', { joy: 3, xp: 2 }); }
+  };
+  const life = async () => {
+    if (!alive) return;
+    const m = Parrot.mood(st);
+    if (!busy && !bird.classList.contains('talking')) {
+      if (m === 'sleep') { if (spot !== 'perch') await goTo('perch'); }
+      else {
+        const n = Parrot.now(st), r = Math.random();
+        const next = n.hunger < 40 ? 'bowl' : r < 0.25 ? 'swing' : r < 0.4 ? 'ladder' : r < 0.5 ? 'water' : r < 0.6 ? 'sill' : r < 0.7 ? 'floor' : 'perch';
+        if (Math.random() < 0.6) await goTo(next);
+        const learned = st.words.filter((w) => w.prog >= 100);
+        if (m === 'happy' && learned.length && Math.random() < 0.3) talk(learned[Math.floor(Math.random() * learned.length)]);
+        else pose(['preen', 'tilt', 'stretch', 'bob'][Math.floor(Math.random() * 4)], 1400);
+      }
+    }
+    setTimeout(life, 6000 + Math.random() * 6000);
+  };
+
+  // ---------- live from the other phone ----------
+  const onSet = (p) => {
+    if (!p.new || p.new.key !== 'parrot') return;
+    try {
+      const s = JSON.parse(p.new.value), fresh = s.last && (!st.last || s.last.at !== st.last.at) && s.last.by !== U.uid;
+      Parrot.st = s; st = s; panels(); drawRoom();
+      if (fresh && s.last.type !== 'chat') { U.toast(`${U.partnerName()} · ${t('prDid_' + s.last.type)}${s.last.word ? ` «${s.last.word}»` : ''}`, 3000); if (s.last.type === 'learned') { fx('🎉', 8); const w = s.words.find((x) => x.text === s.last.word); if (w) setTimeout(() => talk(w), 600); } else pose('bob'); }
+    } catch (e) {}
+  };
+  // from level 4 it calls the other one's name when they come online
+  const onPres = () => { if (U.online && Parrot.has('callName', st) && !Parrot.asleep()) { const nm = U.partnerName(); talk({ text: `${nm}!` }); } };
+  U.on('db:settings', onSet); U.on('presence', onPres);
+  const onResize = () => place(spot); addEventListener('resize', onResize);
+  const iv = setInterval(() => { panels(); drawRoom(); }, 60000);
+  U.onLeave(() => { alive = false; clearInterval(iv); removeEventListener('resize', onResize); U.off('db:settings', onSet); U.off('presence', onPres); stopTalk(); });
+  drawRoom(); panels(); requestAnimationFrame(() => { place(spot); setTimeout(life, 2500); });
+};
