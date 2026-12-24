@@ -8,14 +8,23 @@ const Games = (window.Games = {
   },
   scoreHtml(s) { return `<div class="card score"><div><div class="muted">${t('you')}</div><b style="color:var(--blue)">${s.me}</b></div><div><div class="muted">${t('draw')}</div><b>${s.draw}</b></div><div><div class="muted">${h(U.partnerName())}</div><b style="color:var(--pink)">${s.them}</b></div></div>`; },
   record(game, winner) { return U.sb.from('scores').insert({ game, winner }).then((r) => r); }, // .then() makes the query actually run
-  invite(game) { U.send('game:invite', { game }); if (!U.online) U.push('game'); U.toast('✓'); },
+  invite(game) { U.send('game:invite', { game }); if (!U.online) U.push('game'); U.toast(t('inviteSent')); },
 });
 
+// an invite shows as a banner with "let's go" / "later"
 U.on('game:invite', (p) => {
-  if (U.tab === p.game) return;
   const names = { xo: t('xo'), rps: t('rps'), draw: t('drawTogether'), ludo: t('ludo') };
-  U.toast(`${U.partnerName()} · ${names[p.game] || ''}`, 6000);
-  const el = $('#toast'); if (el) el.onclick = () => U.go(p.game);
+  if (U.tab === p.game) return U.toast(t('inviteHere'), 3000);
+  const old = $('#invite'); if (old) old.remove();
+  const el = document.createElement('div'); el.id = 'invite';
+  el.innerHTML = `<div class="inv-ic">🎮</div><div class="grow"><b>${h(U.partnerName())}</b><div>${t('inviteMsg')} <b>${h(names[p.game] || '')}</b></div></div>
+    <button class="btn small" id="invGo">${t('letsGo')}</button><button class="inv-x" id="invNo">${I('x', 16)}</button>`;
+  document.body.appendChild(el);
+  U.haptic('light'); U.beep(660, 120); setTimeout(() => U.beep(880, 160), 140);
+  const close = () => { el.classList.add('out'); setTimeout(() => el.remove(), 300); };
+  $('#invGo', el).onclick = () => { close(); U.go(p.game); };
+  $('#invNo', el).onclick = close;
+  setTimeout(close, 15000);
 });
 
 // ================= HUB =================

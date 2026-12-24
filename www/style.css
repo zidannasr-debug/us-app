@@ -323,3 +323,12 @@ h3 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
 body.ludo-on #tabs { background: rgba(13,16,24,.92); border-top-color: rgba(255,255,255,.08); }
 body.ludo-on #tabs button { color: #6f7896; }
 body.ludo-on #tabs button.on { color: #8fb8ff; }
+
+/* game invite banner */
+#invite { position: fixed; left: 10px; right: 10px; top: calc(env(safe-area-inset-top) + 10px); z-index: 80; display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 18px; background: var(--bg2); color: var(--text); box-shadow: 0 10px 30px rgba(0,0,0,.25); animation: invIn .35s cubic-bezier(.2,1.3,.4,1); }
+#invite.out { animation: invOut .3s forwards; }
+#invite .inv-ic { width: 42px; height: 42px; border-radius: 12px; background: var(--green); display: grid; place-items: center; font-size: 22px; flex: none; }
+#invite .grow div { font-size: 14px; color: var(--muted); }
+#invite .inv-x { color: var(--muted); padding: 4px; }
+@keyframes invIn { from { transform: translateY(-120%); } }
+@keyframes invOut { to { transform: translateY(-140%); opacity: 0; } }
