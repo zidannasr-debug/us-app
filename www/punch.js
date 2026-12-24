@@ -110,7 +110,7 @@ const Punch = (window.Punch = {
       const avg = (x, y, w, h) => { const d = c.getImageData(Math.max(0, x), Math.max(0, y), Math.max(1, w), Math.max(1, h)).data; let r = 0, g = 0, b = 0; const n = d.length / 4; for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; } return new THREE.Color(r / n / 255, g / n / 255, b / n / 255); };
       const P = (i) => pts[i];
       const cheekL = P(50), cheekR = P(280), top = P(10);
-      const skinC = avg(cheekL[0] - 8, cheekL[1] - 8, 16, 16).lerp(avg(cheekR[0] - 8, cheekR[1] - 8, 16, 16), 0.5);
+      const skinC = avg(cheekL[0] - 8, cheekL[1] - 8, 16, 16).lerp(avg(cheekR[0] - 8, cheekR[1] - 8, 16, 16), 0.5).multiplyScalar(0.88);
       const hairC = avg(top[0] - 20, Math.max(0, top[1] - 60), 40, 30).multiplyScalar(0.7);
       tones = { skin: '#' + skinC.getHexString(), hair: '#' + hairC.getHexString() };
       // face surface
@@ -131,8 +131,8 @@ const Punch = (window.Punch = {
       const P2 = new Float32Array((468 + OVAL.length) * 3); P2.set(pos);
       const U2 = new Float32Array((468 + OVAL.length) * 2); U2.set(uv);
       OVAL.forEach((o, k) => { const n = 468 + k; P2[n * 3] = pos[o * 3] * 1.12; P2[n * 3 + 1] = pos[o * 3 + 1] * 1.05 + 0.02; P2[n * 3 + 2] = pos[o * 3 + 2] - 0.26; const sk = pos[o * 3 + 1] > hairTop0 - 0.15 ? 10 : (pos[o * 3] < 0 ? 50 : 280); U2[n * 2] = uv[sk * 2]; U2[n * 2 + 1] = uv[sk * 2 + 1] - (sk === 10 ? 0.012 : 0); });
-      const idx2 = Array.from(tri);
-      OVAL.forEach((a, k) => { const b = OVAL[(k + 1) % OVAL.length], a2 = 468 + k, b2 = 468 + ((k + 1) % OVAL.length); idx2.push(a, b, b2, a, b2, a2); });
+      const idx2 = Array.from(tri), skirtIdx = [];
+      OVAL.forEach((a, k) => { const b = OVAL[(k + 1) % OVAL.length], a2 = 468 + k, b2 = 468 + ((k + 1) % OVAL.length); skirtIdx.push(a, b, b2, a, b2, a2); });
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(P2, 3));
       g.setAttribute('uv', new THREE.BufferAttribute(U2, 2));
@@ -144,18 +144,36 @@ const Punch = (window.Punch = {
       faceM.castShadow = true;
       const H = new THREE.Group();
       H.add(faceM);
+      const skirtG = new THREE.BufferGeometry(); skirtG.setAttribute('position', new THREE.BufferAttribute(P2, 3)); skirtG.setIndex(skirtIdx); skirtG.computeVertexNormals();
+      const skirt = new THREE.Mesh(skirtG, new THREE.MeshStandardMaterial({ color: skinC, roughness: 0.8, side: THREE.DoubleSide })); H.add(skirt);
       // skull and hair: two egg shapes behind the face, coloured per vertex (hair above the hairline and at the back, skin elsewhere)
       const hairTop = pos[10 * 3 + 1], chinY = pos[152 * 3 + 1], halfW = 0.65;
+      // hair texture: a patch of the real hair just above the forehead, mirrored so it tiles without seams
+      const faceWpx = maxX - minX;
+      const hx0 = Math.max(0, top[0] - faceWpx * 0.2), hy0 = Math.max(0, top[1] - faceWpx * 0.52), hw = faceWpx * 0.4, hh = Math.max(8, Math.min(faceWpx * 0.24, top[1] - faceWpx * 0.24 - hy0));
+      const ht = document.createElement('canvas'); ht.width = ht.height = 256;
+      const hc = ht.getContext('2d');
+      [[0, 0, 1, 1], [128, 0, -1, 1], [0, 128, 1, -1], [128, 128, -1, -1]].forEach(([x, y, sx, sy]) => { hc.save(); hc.translate(x + (sx < 0 ? 128 : 0), y + (sy < 0 ? 128 : 0)); hc.scale(sx, sy); hc.drawImage(cv, hx0, hy0, hw, hh, 0, 0, 128, 128); hc.restore(); });
+      const hairTex = new THREE.CanvasTexture(ht); hairTex.wrapS = hairTex.wrapT = THREE.RepeatWrapping; hairTex.repeat.set(5, 3);
+      const hairMat = new THREE.MeshStandardMaterial({ map: hairTex, roughness: 0.95 });
       const shell = (rx, ry, rz, cx, cy, cz) => {
-        const sg = new THREE.SphereGeometry(1, 56, 40), sp = sg.attributes.position, col = new Float32Array(sp.count * 3);
+        const sg = new THREE.SphereGeometry(1, 56, 40), sp = sg.attributes.position, flag = new Uint8Array(sp.count);
         for (let k = 0; k < sp.count; k++) {
           const x = sp.getX(k) * rx + cx, y = sp.getY(k) * ry + cy, z = sp.getZ(k) * rz + cz;
           sp.setXYZ(k, x, y, z);
-          const isHair = y > hairTop - 0.22 - Math.max(0, -z - 0.15) * 0.9 || (z < cz - rz * 0.35 && y > chinY + 0.35);
-          const cc = isHair ? hairC : skinC; col[k * 3] = cc.r; col[k * 3 + 1] = cc.g; col[k * 3 + 2] = cc.b;
+          flag[k] = y > hairTop - 0.22 - Math.max(0, -z - 0.15) * 0.9 || (z < cz - rz * 0.35 && y > chinY + 0.35) ? 1 : 0;
         }
-        sg.setAttribute('color', new THREE.BufferAttribute(col, 3)); sg.computeVertexNormals();
-        const m = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })); m.castShadow = true; return m;
+        sg.computeVertexNormals();
+        const grp = new THREE.Group();
+        const skinMesh = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ color: skinC, roughness: 0.8 })); skinMesh.castShadow = true; grp.add(skinMesh);
+        // hair layer: only the hair triangles, pushed out a little so the curls have volume
+        const hg = sg.clone(), hp = hg.attributes.position, src = sg.index.array, keep = [];
+        for (let k = 0; k < src.length; k += 3) if (flag[src[k]] && flag[src[k + 1]] && flag[src[k + 2]]) keep.push(src[k], src[k + 1], src[k + 2]);
+        for (let k = 0; k < hp.count; k++) { const x = hp.getX(k) - cx, y = hp.getY(k) - cy, z = hp.getZ(k) - cz; const up = Math.max(0, y / ry); hp.setXYZ(k, cx + x * 1.05, cy + y * (1.04 + up * 0.06), cz + z * 1.05); }
+        hg.setIndex(keep); hg.computeVertexNormals();
+        const hairMesh = new THREE.Mesh(hg, hairMat); hairMesh.castShadow = true; grp.add(hairMesh);
+        grp.userData.parts = [skinMesh, hairMesh];
+        return grp;
       };
       const midY = (hairTop + chinY) / 2 + 0.08;
       const skZ = edgeZ - 0.27;
@@ -170,7 +188,7 @@ const Punch = (window.Punch = {
       H.scale.setScalar(1.05); H.position.y = 0.15;
       headG.add(H);
       head.visible = hair.visible = face.visible = false;
-      hittable.push(faceM, skull, cap);
+      hittable.push(faceM, ...skull.userData.parts, ...cap.userData.parts);
       // remember where the eyes and cheek are on the photo, for the dizzy eyes and bandages
       const mid = (a, b) => [(P(a)[0] + P(b)[0]) / 2, (P(a)[1] + P(b)[1]) / 2];
       meshFace = { eyes: [mid(33, 133), mid(362, 263)], cheeks: [P(50), P(280), P(101), P(330)], r: (maxX - minX) * 0.09 };
