@@ -214,7 +214,7 @@ U.screens.parrot = async (v) => {
   };
   const levelUp = () => { fx('⭐', 10); Parrot.whistle(); const L = Parrot.level(st), u = Parrot.UNLOCKS.find((x) => x[0] === L); U.toast(`⭐ ${t('petLevel')} ${L}!${u ? ' · ' + t('trick_' + u[1]) + ' 🔓' : ''}`, 3500); };
   const coinPop = (n) => { if (!n) return; const c = document.createElement('div'); c.className = 'pr-coinpop'; c.textContent = `+${n} 🪙`; room.appendChild(c); setTimeout(() => c.remove(), 1500); U.beep(1046, 80); setTimeout(() => U.beep(1318, 120), 90); };
-  const did = async (type, d, then, extra) => { if (busy) return; busy = true; const w0 = st.wish; const r = await Parrot.act(type, d, extra || {}); st = r.s; panels(); drawRoom(); if (w0 && !w0.done && st.wish && st.wish.done) { fx('🌟', 8); U.toast(t('prWishDone'), 2500); } coinPop(r.earned); if (then) await then(); if (r.up) levelUp(); busy = false; return r; };
+  const did = async (type, d, then, extra) => { if (busy) return; busy = true; if (window.ParrotMore && ParrotMore.together()) d = Object.assign({}, d, { xp: (d.xp || 0) * 2, coins: (d.coins || 0) * 2 }); const w0 = st.wish; const r = await Parrot.act(type, d, extra || {}); st = r.s; panels(); drawRoom(); if (w0 && !w0.done && st.wish && st.wish.done) { fx('🌟', 8); U.toast(t('prWishDone'), 2500); } coinPop(r.earned); if (then) await then(); if (r.up) levelUp(); busy = false; return r; };
 
   // ---------- care ----------
   const eat = async (item) => {
@@ -329,14 +329,15 @@ U.screens.parrot = async (v) => {
 
   // ---------- games ----------
   $('#aG').onclick = () => {
-    const G = [['flappy', '🪶'], ['catch', '🌰'], ['simon', '🎵']];
+    const G = [['flappy', '🪶'], ['catch', '🌰'], ['simon', '🎵'], ['quiz', '💬'], ['match', '🃏']];
     U.sheet(`<h3>${t('prGames')}</h3><div class="pr-games">${G.map(([k, e]) => { const b = st.best[k] || {}; return `<button data-g="${k}"><span>${e}</span><b>${t('game_' + k)}</b><small>${t('pgBest')}: ${b[U.uid] || 0} · ${h(U.partnerName())}: ${b[U.partner ? U.partner.id : 'x'] || 0}</small></button>`; }).join('')}</div>`, (s, close) => {
       $$('[data-g]', s).forEach((b) => (b.onclick = () => { close(); play(b.dataset.g); }));
     });
   };
   const play = (game) => {
     ParrotGames.sprite = null;
-    ParrotGames.start(game, async (score, coins, best) => {
+    const run = window.ParrotMore && ['quiz', 'match'].includes(game) ? (g, cb) => ParrotMore.startGame(g, cb) : (g, cb) => ParrotGames.start(g, cb);
+    run(game, async (score, coins, best) => {
       await did('game', { joy: 12, xp: 6 + Math.min(20, score), coins, hunger: -4 }, null, { wish: 'game', game, mutate: (x) => { x.best[game] = x.best[game] || {}; if (score > (x.best[game][U.uid] || 0)) x.best[game][U.uid] = score; } });
       if (best) fx('🏆', 6);
     });
@@ -432,6 +433,8 @@ U.screens.parrot = async (v) => {
   });
   const life = async () => {
     if (!alive) return;
+    if (st.trip && Date.now() < st.trip.until) { setTimeout(life, 8000); return; }
+    if (window.ParrotMore && !busy && !Parrot.asleep() && Math.random() < 0.14 && (await ParrotMore.lifeTick())) { setTimeout(life, 9000 + Math.random() * 6000); return; }
     const m = Parrot.mood(st);
     if (!busy && !bird.classList.contains('talking')) {
       if (m === 'sleep') { if (spot !== 'perch') await goTo('perch'); }
@@ -458,7 +461,7 @@ U.screens.parrot = async (v) => {
     if (!p.new || p.new.key !== 'parrot') return;
     try {
       const s = JSON.parse(p.new.value), fresh = s.last && (!st.last || s.last.at !== st.last.at) && s.last.by !== U.uid;
-      Parrot.st = s; st = s; panels(); drawRoom();
+      Parrot.st = s; st = s; panels(); drawRoom(); if (window.ParrotMore) ParrotMore.sync();
       if (fresh && s.last.type === 'shop') refreshBird();
       if (fresh && s.last.type !== 'chat' && s.last.type !== 'gift') { U.toast(`${U.partnerName()} · ${t('prDid_' + s.last.type)}${s.last.word ? ` ${s.last.type === 'shop' ? s.last.word : `«${s.last.word}»`}` : ''}`, 3000); if (s.last.type === 'learned') { fx('🎉', 8); const w = s.words.find((x) => x.text === s.last.word); if (w) setTimeout(() => talk(w), 600); } else pose('bob'); }
     } catch (e) {}
@@ -468,6 +471,7 @@ U.screens.parrot = async (v) => {
   U.on('db:settings', onSet); U.on('presence', onPres);
   const onResize = () => place(spot); addEventListener('resize', onResize);
   const iv = setInterval(() => { panels(); drawRoom(); }, 60000);
-  U.onLeave(() => { alive = false; clearInterval(iv); removeEventListener('resize', onResize); U.off('db:settings', onSet); U.off('presence', onPres); stopTalk(); });
-  drawRoom(); panels(); requestAnimationFrame(() => { place(spot); setTimeout(life, 2500); });
+  U.onLeave(() => { alive = false; Parrot.ctx = null; if (window.ParrotMore) ParrotMore.leave(); clearInterval(iv); removeEventListener('resize', onResize); U.off('db:settings', onSet); U.off('presence', onPres); stopTalk(); });
+  Parrot.ctx = { talk, bubble, pose, fx, goTo, did, panels, drawRoom, refreshBird, place, bird, room, v, get st() { return st; }, set st(x) { st = x; }, spot: () => spot, alive: () => alive };
+  drawRoom(); panels(); requestAnimationFrame(() => { place(spot); setTimeout(life, 2500); if (window.ParrotMore) ParrotMore.onScreen(Parrot.ctx); });
 };

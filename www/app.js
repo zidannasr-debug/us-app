@@ -72,6 +72,7 @@ const U = (window.U = {
     if (window.Chat) Chat.init();
     if (window.Draw) Draw.init();
     if (window.Walkie) Walkie.init();
+    if (window.ParrotMore) ParrotMore.init();
     this.seedMemories();
   },
 
