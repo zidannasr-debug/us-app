@@ -92,6 +92,93 @@ const Punch = (window.Punch = {
 
     // face drawing
     let soft = null, tones = {}, bandages = [], blush = 0, dizzy = 0;
+    // ---- realistic head: estimate the face's 3D shape from the photo (468-point face mesh) ----
+    let meshFace = null; // { eyes: [[u,v],[u,v]], cheek: [u,v] } in texture pixels
+    const buildMeshHead = async (im) => {
+      const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S;
+      const c = cv.getContext('2d'); c.drawImage(im, 0, 0, S, S);
+      const { default: Human } = await import('./human/human.esm.js');
+      const human = Punch._human || (Punch._human = new Human({ backend: 'webgl', modelBasePath: './human/models/', debug: false,
+        face: { enabled: true, detector: { rotation: false, maxDetected: 1 }, mesh: { enabled: true }, iris: { enabled: false }, attention: { enabled: false }, description: { enabled: false }, emotion: { enabled: false }, antispoof: { enabled: false }, liveness: { enabled: false } },
+        body: { enabled: false }, hand: { enabled: false }, object: { enabled: false }, gesture: { enabled: false }, segmentation: { enabled: false } }));
+      await human.load();
+      const res = await human.detect(cv);
+      const fm = res.face && res.face[0];
+      if (!fm || !fm.mesh || fm.mesh.length < 468) return false;
+      const pts = fm.mesh.slice(0, 468), tri = human.faceTriangulation;
+      // colours from the photo
+      const avg = (x, y, w, h) => { const d = c.getImageData(Math.max(0, x), Math.max(0, y), Math.max(1, w), Math.max(1, h)).data; let r = 0, g = 0, b = 0; const n = d.length / 4; for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; } return new THREE.Color(r / n / 255, g / n / 255, b / n / 255); };
+      const P = (i) => pts[i];
+      const cheekL = P(50), cheekR = P(280), top = P(10);
+      const skinC = avg(cheekL[0] - 8, cheekL[1] - 8, 16, 16).lerp(avg(cheekR[0] - 8, cheekR[1] - 8, 16, 16), 0.5);
+      const hairC = avg(top[0] - 20, Math.max(0, top[1] - 60), 40, 30).multiplyScalar(0.7);
+      tones = { skin: '#' + skinC.getHexString(), hair: '#' + hairC.getHexString() };
+      // face surface
+      let minX = 1e9, maxX = -1e9, cx = 0, cy = 0;
+      pts.forEach((p) => { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); cx += p[0]; cy += p[1]; });
+      cx /= pts.length; cy /= pts.length;
+      const sc = 1.3 / (maxX - minX);
+      const pos = new Float32Array(468 * 3), uv = new Float32Array(468 * 2);
+      let edgeZ = 0;
+      pts.forEach((p, i) => {
+        pos[i * 3] = (p[0] - cx) * sc; pos[i * 3 + 1] = -(p[1] - cy) * sc; pos[i * 3 + 2] = -p[2] * sc;
+        uv[i * 2] = p[0] / S; uv[i * 2 + 1] = 1 - p[1] / S;
+        edgeZ = Math.min(edgeZ, pos[i * 3 + 2]);
+      });
+      // a skirt around the face outline that bends back into the skull, so the face isn't a mask floating in front
+      const hairTop0 = pos[10 * 3 + 1];
+      const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
+      const P2 = new Float32Array((468 + OVAL.length) * 3); P2.set(pos);
+      const U2 = new Float32Array((468 + OVAL.length) * 2); U2.set(uv);
+      OVAL.forEach((o, k) => { const n = 468 + k; P2[n * 3] = pos[o * 3] * 1.12; P2[n * 3 + 1] = pos[o * 3 + 1] * 1.05 + 0.02; P2[n * 3 + 2] = pos[o * 3 + 2] - 0.26; const sk = pos[o * 3 + 1] > hairTop0 - 0.15 ? 10 : (pos[o * 3] < 0 ? 50 : 280); U2[n * 2] = uv[sk * 2]; U2[n * 2 + 1] = uv[sk * 2 + 1] - (sk === 10 ? 0.012 : 0); });
+      const idx2 = Array.from(tri);
+      OVAL.forEach((a, k) => { const b = OVAL[(k + 1) % OVAL.length], a2 = 468 + k, b2 = 468 + ((k + 1) % OVAL.length); idx2.push(a, b, b2, a, b2, a2); });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(P2, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(U2, 2));
+      g.setIndex(idx2); g.computeVertexNormals();
+      // the mesh's triangle order can face either way; check the nose normal and flip if needed
+      const nz = g.attributes.normal.getZ(1);
+      if (nz < 0) { const idx = g.index.array; for (let i = 0; i < idx.length; i += 3) { const t = idx[i]; idx[i] = idx[i + 2]; idx[i + 2] = t; } g.index.needsUpdate = true; g.computeVertexNormals(); }
+      const faceM = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.72, side: THREE.DoubleSide }));
+      faceM.castShadow = true;
+      const H = new THREE.Group();
+      H.add(faceM);
+      // skull and hair: two egg shapes behind the face, coloured per vertex (hair above the hairline and at the back, skin elsewhere)
+      const hairTop = pos[10 * 3 + 1], chinY = pos[152 * 3 + 1], halfW = 0.65;
+      const shell = (rx, ry, rz, cx, cy, cz) => {
+        const sg = new THREE.SphereGeometry(1, 56, 40), sp = sg.attributes.position, col = new Float32Array(sp.count * 3);
+        for (let k = 0; k < sp.count; k++) {
+          const x = sp.getX(k) * rx + cx, y = sp.getY(k) * ry + cy, z = sp.getZ(k) * rz + cz;
+          sp.setXYZ(k, x, y, z);
+          const isHair = y > hairTop - 0.22 - Math.max(0, -z - 0.15) * 0.9 || (z < cz - rz * 0.35 && y > chinY + 0.35);
+          const cc = isHair ? hairC : skinC; col[k * 3] = cc.r; col[k * 3 + 1] = cc.g; col[k * 3 + 2] = cc.b;
+        }
+        sg.setAttribute('color', new THREE.BufferAttribute(col, 3)); sg.computeVertexNormals();
+        const m = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })); m.castShadow = true; return m;
+      };
+      const midY = (hairTop + chinY) / 2 + 0.08;
+      const skZ = edgeZ - 0.27;
+      const front = shell(halfW * 1.1, (hairTop - chinY) * 0.56, 0.42, 0, midY, skZ - 0.08);
+      const back = shell(halfW * 1.16, (hairTop - chinY) * 0.6, 0.72, 0, midY + 0.04, skZ - 0.32);
+      H.add(front, back);
+      const skull = front, cap = back;
+      // ears and neck
+      [-1, 1].forEach((sgn) => { const e = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 16), new THREE.MeshStandardMaterial({ color: skinC, roughness: 0.75 })); e.scale.set(0.5, 1.15, 0.9); e.position.set(sgn * halfW * 1.1, pos[234 * 3 + 1] * 0.6, skZ - 0.05); H.add(e); });
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.6, 24), new THREE.MeshStandardMaterial({ color: skinC.clone().multiplyScalar(0.92), roughness: 0.8 }));
+      neck.position.set(0, chinY - 0.05, skZ - 0.15); H.add(neck);
+      H.scale.setScalar(1.05); H.position.y = 0.15;
+      headG.add(H);
+      head.visible = hair.visible = face.visible = false;
+      hittable.push(faceM, skull, cap);
+      // remember where the eyes and cheek are on the photo, for the dizzy eyes and bandages
+      const mid = (a, b) => [(P(a)[0] + P(b)[0]) / 2, (P(a)[1] + P(b)[1]) / 2];
+      meshFace = { eyes: [mid(33, 133), mid(362, 263)], cheeks: [P(50), P(280), P(101), P(330)], r: (maxX - minX) * 0.09 };
+      photoCanvas = cv;
+      return true;
+    };
+    let photoCanvas = null;
+
     const prepPhoto = (im) => {
       const S = 512; const cv = document.createElement('canvas'); cv.width = cv.height = S;
       const c = cv.getContext('2d');
@@ -107,7 +194,10 @@ const Punch = (window.Punch = {
       const c = fc.getContext('2d'); const S = 512;
       c.clearRect(0, 0, S, S);
       c.save();
-      if (soft) {
+      if (photoCanvas) {
+        c.drawImage(photoCanvas, 0, 0, S, S);
+        if (blush > 0.02) { c.fillStyle = `rgba(255,40,60,${0.4 * blush})`; c.fillRect(0, 0, S, S); }
+      } else if (soft) {
         // skin and hair colours taken from the photo, then the photo with soft edges on top
         c.fillStyle = tones.skin; c.fillRect(0, 0, S, S);
         const hg = c.createLinearGradient(0, 0, 0, S * 0.42); hg.addColorStop(0, tones.hair); hg.addColorStop(1, tones.hair + '00'); c.fillStyle = hg; c.fillRect(0, 0, S, S * 0.42);
@@ -116,13 +206,19 @@ const Punch = (window.Punch = {
         c.beginPath(); c.arc(S / 2, S / 2, S / 2, 0, 7); c.clip(); c.fillStyle = '#f1c27d'; c.fillRect(0, 0, S, S); c.fillStyle = '#3b2a20'; c.font = 'bold 230px -apple-system, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText((p.name || '?')[0], S / 2, S / 2 + 10); }
       if (blush > 0.02) { c.fillStyle = `rgba(255,40,60,${0.45 * blush})`; c.fillRect(0, 0, S, S); }
       c.restore();
-      bandages.forEach((b) => { c.save(); c.translate(b.x, b.y); c.rotate(b.r); c.fillStyle = '#f6d3a8'; c.strokeStyle = '#d9a873'; c.lineWidth = 4; c.beginPath(); c.moveTo(-50, -22); c.arcTo(70, -22, 70, 22, 20); c.arcTo(70, 22, -70, 22, 20); c.arcTo(-70, 22, -70, -22, 20); c.arcTo(-70, -22, 70, -22, 20); c.closePath(); c.fill(); c.stroke(); c.fillStyle = '#e8b989'; c.fillRect(-22, -22, 44, 44); c.restore(); });
-      if (dizzy > 0.05) { c.save(); c.globalAlpha = Math.min(1, dizzy); c.strokeStyle = '#fff'; c.lineWidth = 10; (soft ? [[150, 250], [350, 250]] : [[175, 210], [337, 210]]).forEach(([x, y]) => { c.beginPath(); for (let a = 0; a < 12; a += 0.3) c.lineTo(x + Math.cos(a + perf / 200) * a * 4, y + Math.sin(a + perf / 200) * a * 4); c.stroke(); }); c.restore(); }
+      if (meshFace) bandages.forEach((b, i) => { const p = meshFace.cheeks[i % 4]; b.x = p[0]; b.y = p[1]; b.s = meshFace.r / 60; });
+      bandages.forEach((b) => { c.save(); c.translate(b.x, b.y); c.rotate(b.r); if (b.s) c.scale(b.s, b.s); c.fillStyle = '#f6d3a8'; c.strokeStyle = '#d9a873'; c.lineWidth = 4; c.beginPath(); c.moveTo(-50, -22); c.arcTo(70, -22, 70, 22, 20); c.arcTo(70, 22, -70, 22, 20); c.arcTo(-70, 22, -70, -22, 20); c.arcTo(-70, -22, 70, -22, 20); c.closePath(); c.fill(); c.stroke(); c.fillStyle = '#e8b989'; c.fillRect(-22, -22, 44, 44); c.restore(); });
+      if (dizzy > 0.05) { c.save(); c.globalAlpha = Math.min(1, dizzy); c.strokeStyle = '#fff'; c.lineWidth = 10; (meshFace ? meshFace.eyes : soft ? [[150, 250], [350, 250]] : [[175, 210], [337, 210]]).forEach(([x, y]) => { c.beginPath(); for (let a = 0; a < 12; a += 0.3) c.lineTo(x + Math.cos(a + perf / 200) * a * (meshFace ? meshFace.r / 14 : 4), y + Math.sin(a + perf / 200) * a * (meshFace ? meshFace.r / 14 : 4)); c.stroke(); }); c.restore(); }
       ftex.needsUpdate = true;
     };
     let perf = 0;
     drawFace();
-    if (p.avatar) U.mediaUrl(p.avatar).then((url) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { try { prepPhoto(im); } catch (e) {} drawFace(); }; im.src = url; }).catch(() => {});
+    if (p.avatar) U.mediaUrl(p.avatar).then((url) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = async () => {
+        let ok = false;
+        try { ok = await buildMeshHead(im); } catch (e) { console.warn('face mesh', e); }
+        if (!ok) { try { prepPhoto(im); } catch (e) {} }
+        drawFace();
+      }; im.src = url; }).catch(() => {});
 
     // ---- motion: the figure is a spring that tips over and springs back ----
     const tilt = { x: 0, z: 0, vx: 0, vz: 0 }, squash = { v: 0, s: 1 }, headJolt = { x: 0, vx: 0 };
@@ -207,6 +303,7 @@ const Punch = (window.Punch = {
     };
     raf = requestAnimationFrame(loop);
     U.onLeave(() => { cancelAnimationFrame(raf); ro.disconnect(); canvas.removeEventListener('pointerdown', onDown); r.dispose(); });
+    Punch._dbg = { cam, scene, r, headG, fig };
     this.ui();
   },
 
