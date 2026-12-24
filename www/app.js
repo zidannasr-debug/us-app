@@ -336,7 +336,7 @@ const U = (window.U = {
   },
   async pushEnabled() {
     if (NATIVE) { try { return (await P.PushNotifications.checkPermissions()).receive === 'granted'; } catch (e) { return false; } }
-    try { const reg = await navigator.serviceWorker.ready; return !!(await reg.pushManager.getSubscription()) && Notification.permission === 'granted'; } catch (e) { return false; }
+    try { const reg = await navigator.serviceWorker.getRegistration(); if (!reg) return false; return !!(await reg.pushManager.getSubscription()) && Notification.permission === 'granted'; } catch (e) { return false; }
   },
 
   // ---------- PIN lock ----------
@@ -402,6 +402,7 @@ function drawSky() {
 U.screens.home = async (v) => {
   const me = U.me, p = U.partner;
   v.innerHTML = `
+    <div style="display:flex;justify-content:flex-end;margin:6px -4px -20px"><button id="gear" class="link" aria-label="${t('settings')}" style="padding:6px">${I('gear', 26)}</button></div>
     <div class="couple" style="margin-top:30px">${U.avatarHtml(me)}${U.avatarHtml(p)}</div>
     <div class="hello">${h(me.name)} &amp; ${h(U.partnerName())}</div><div class="muted center" id="hst">${h(U.status())}</div>
     <div class="card" style="margin-top:20px"><div class="clocks">
@@ -432,6 +433,7 @@ U.screens.home = async (v) => {
   const onP = () => { const e = $('#hst'); if (e) e.textContent = U.status(); };
   U.on('presence', onP);
   U.onLeave(() => { clearInterval(iv); U.off('presence', onP); });
+  $('#gear').onclick = () => U.go('profile');
   $('#miss').onclick = () => Chat.sendMiss();
   $('#touchB').onclick = () => Extras.touch();
   Extras.distanceCard($('#distCard'));
@@ -455,7 +457,7 @@ U.screens.more = (v) => {
   const cell = ([k, ic, col, l]) => `<button class="cell" data-k="${k}"><span class="sq" style="background:var(--${col})">${I(ic)}</span><span class="grow">${l}</span>${I('chevron', 18, 'chev')}</button>`;
   const g1 = [['games', 'game', 'green', t('games')], ['star', 'starF', 'indigo', t('star')], ['moon', 'moonF', 'teal', t('moon')]];
   const g2 = [['letters', 'envelope', 'pink', t('letters')], ['dreams', 'list', 'orange', t('dreams')], ['touch', 'hand', 'blue', t('touch')]];
-  const g3 = [['profile', 'person', 'purple', t('profile')]];
+  const g3 = [['profile', 'gear', 'gray', t('settings')]];
   v.innerHTML = `${U.title(t('more'))}<div class="group">${g1.map(cell).join('')}</div><div class="group">${g2.map(cell).join('')}</div><div class="group">${g3.map(cell).join('')}</div>`;
   $$('.cell', v).forEach((b) => (b.onclick = () => (b.dataset.k === 'touch' ? Extras.touch() : U.go(b.dataset.k))));
 };
@@ -467,7 +469,7 @@ U.screens.profile = async (v) => {
   const moods = ['😊', '🥰', '😴', '😔', '😤', '🤒', '🤩', '😌', '🥺', '😂'];
   const push = await U.pushEnabled();
   const sq = (ic, col) => `<span class="sq" style="background:var(--${col})">${I(ic)}</span>`;
-  v.innerHTML = `${U.title(t('profile'), 'more')}
+  v.innerHTML = `${U.title(t('settings'), 'more')}
     <div class="center" style="margin:6px 0 18px"><button id="av" style="display:inline-block">${U.avatarHtml(me)}</button><div class="link" style="font-size:15px;margin-top:6px">${t('edit')}</div></div>
     <div class="group">
       <label class="cell plain"><span>${t('yourName')}</span><input id="nm" value="${h(me.name)}"></label>
