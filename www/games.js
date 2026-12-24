@@ -13,7 +13,7 @@ const Games = (window.Games = {
 
 // an invite shows as a banner with "let's go" / "later"
 U.on('game:invite', (p) => {
-  const names = { xo: t('xo'), rps: t('rps'), draw: t('drawTogether'), ludo: t('ludo') };
+  const names = { xo: t('xo'), rps: t('rps'), draw: t('drawTogether'), ludo: t('ludo'), uno: t('uno') };
   if (U.tab === p.game) return U.toast(t('inviteHere'), 3000);
   const old = $('#invite'); if (old) old.remove();
   const el = document.createElement('div'); el.id = 'invite';
@@ -29,9 +29,9 @@ U.on('game:invite', (p) => {
 
 // ================= HUB =================
 U.screens.games = (v) => {
-  const g = [['ludo', 'dice', 'indigo', t('ludo')], ['draw', 'brush', 'pink', t('drawTogether')], ['xo', 'grid', 'orange', t('xo')], ['rps', 'scissors', 'red', t('rps')], ['daily', 'bubbleQ', 'teal', t('daily')], ['quiz', 'brain', 'purple', t('quiz')]];
+  const g = [['uno', 'cards', 'red', t('uno')], ['ludo', 'dice', 'indigo', t('ludo')], ['draw', 'brush', 'pink', t('drawTogether')], ['xo', 'grid', 'orange', t('xo')], ['rps', 'scissors', 'red', t('rps')], ['daily', 'bubbleQ', 'teal', t('daily')], ['quiz', 'brain', 'purple', t('quiz')]];
   v.innerHTML = `${U.title(t('games'), 'more')}<div class="group">${g.map(([k, ic, col, l]) => `<button class="cell" data-k="${k}"><span class="sq" style="background:var(--${col})">${I(ic)}</span><span class="grow">${l}</span>${I('chevron', 18, 'chev')}</button>`).join('')}</div>
-    <div class="foot">${LANG === 'ar' ? 'ألعاب تانية جاية قريب: أونو، شطرنج، وأكتر.' : 'More coming soon: UNO, chess and more.'}</div>`;
+    <div class="foot">${LANG === 'ar' ? 'ألعاب تانية جاية قريب: شطرنج، وأكتر.' : 'More coming soon: chess and more.'}</div>`;
   $$('.cell', v).forEach((b) => (b.onclick = () => U.go(b.dataset.k)));
 };
 
