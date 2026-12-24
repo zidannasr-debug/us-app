@@ -604,3 +604,26 @@ body.ludo-on #tabs button.on { color: #8fb8ff; }
 .msg.me .meta:has(.tk.seen) > :not(.tk) { opacity: .65; }
 .msg.me:not(.media):not(.miss) .meta .tk.seen { color: #8ff6ff; filter: drop-shadow(0 0 2px rgba(0,30,80,.45)); stroke-width: 2; }
 .msg.me:not(.media):not(.miss) .meta .tk.seen path { stroke-width: 2.1; }
+
+/* the real parrot: photo on the wall, its own voice sheet, poses from its videos */
+.pr-photo { position: absolute; top: 8%; left: 41%; width: 15%; aspect-ratio: 4 / 5; padding: 3px; background: #8a5a35; border-radius: 3px; box-shadow: 0 3px 8px rgba(0,0,0,.3), inset 0 0 0 2px #6b4226; z-index: 1; transform: rotate(-3deg); }
+.pr-photo img { width: 100%; height: 100%; object-fit: cover; border-radius: 1px; display: block; }
+.pr-photo:active { transform: rotate(-3deg) scale(.95); }
+.pr-rph { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.pr-rph img { width: 72px; height: 90px; object-fit: cover; border-radius: 12px; flex: none; }
+.pr-rph p { margin: 0; font-size: 14px; line-height: 1.45; }
+.pr-rvs { display: flex; flex-direction: column; gap: 8px; max-height: 52vh; overflow-y: auto; }
+.pr-rv { display: flex; align-items: center; gap: 8px; }
+.pr-rv input { min-width: 0; padding: 9px 12px; border-radius: 12px; border: 0; background: var(--fill); font: inherit; color: inherit; }
+.pr-rv.off { opacity: .4; }
+.pr-rvx { width: 34px; height: 34px; border-radius: 50%; background: var(--fill); flex: none; color: var(--muted); }
+.pr-bird .parrot .feet .fr { transform-box: fill-box; transform-origin: 50% 0; }
+.pr-bird.footscratch .feet .fr { animation: footUp 1.6s ease-in-out; }
+.pr-bird.footscratch .head { animation: headDown 1.6s ease-in-out; }
+@keyframes footUp { 25%, 80% { transform: translate(16px, -58px) rotate(-30deg); } 40%, 60% { transform: translate(18px, -62px) rotate(-38deg); } }
+@keyframes headDown { 25%, 80% { transform: rotate(24deg) translate(-2px, 6px); } 50% { transform: rotate(30deg) translate(-2px, 8px); } }
+.pr-bird.fluff .bodyp, .pr-bird.fluff .head { transform-box: fill-box; transform-origin: 50% 70%; animation: fluff 1.6s ease-in-out; }
+@keyframes fluff { 20% { transform: scale(1.12, 1.08); } 35% { transform: scale(1.12, 1.08) rotate(-3deg); } 50% { transform: scale(1.12, 1.08) rotate(3deg); } 70% { transform: scale(1); } }
+.pr-bird.oneleg .feet .fr { animation: tuck 4s ease-in-out; }
+@keyframes tuck { 10%, 90% { transform: translateY(-9px) scaleY(.2); opacity: 0; } }
+.pr-chips .chip.dot { width: auto; height: auto; display: inline-block; background: var(--bg2); border-radius: 14px; } .pr-chips { gap: 6px; } .pr-chips .chip { white-space: nowrap; padding: 6px 10px; flex: none; font-size: 13px; } .pr-chips #real { margin-inline-start: 0; }

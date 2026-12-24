@@ -63,6 +63,20 @@ const Parrot = (window.Parrot = {
   ac() { return U._ac || (U._ac = new (window.AudioContext || window.webkitAudioContext)()); },
   squawk() { try { const ac = this.ac(), t0 = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter(); o.type = 'sawtooth'; o.frequency.setValueAtTime(1300, t0); o.frequency.linearRampToValueAtTime(2300, t0 + 0.08); o.frequency.linearRampToValueAtTime(1100, t0 + 0.22); f.type = 'bandpass'; f.frequency.value = 2000; f.Q.value = 3; g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.08, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.25); o.connect(f); f.connect(g); g.connect(ac.destination); o.start(t0); o.stop(t0 + 0.26); } catch (e) {} },
   whistle() { try { const ac = this.ac(), t0 = ac.currentTime; [[1800, 0], [2400, 0.18], [2000, 0.36], [2800, 0.5], [2200, 0.7]].forEach(([fq, d]) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(fq, t0 + d); o.frequency.exponentialRampToValueAtTime(fq * 1.15, t0 + d + 0.14); g.gain.setValueAtTime(0.0001, t0 + d); g.gain.linearRampToValueAtTime(0.06, t0 + d + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.16); o.connect(g); g.connect(ac.destination); o.start(t0 + d); o.stop(t0 + d + 0.17); }); } catch (e) {} },
+  // ---------- the real parrot's own voice, cut from their videos ----------
+  REAL: ["k01", "k02", "k03", "k04", "k05", "k06", "k07", "k08", "k09", "k10", "k11", "k12", "k13", "k14", "k15", "k16", "k17", "k18", "k19", "k20", "k21", "k22", "k23", "k24", "k25", "k26", "k27", "k28", "k29"],
+  real: { hide: [], names: {} },
+  async loadReal() {
+    try { const { data } = await U.sb.from('settings').select('*').eq('key', 'kokoReal').maybeSingle(); if (data) this.real = Object.assign({ hide: [], names: {} }, JSON.parse(data.value)); } catch (e) {}
+    return this.real;
+  },
+  saveReal() { return U.setSetting('kokoReal', JSON.stringify(this.real)); },
+  realList() { return this.REAL.filter((f) => !this.real.hide.includes(f)); },
+  playReal(f) {
+    if (this._ra) { try { this._ra.pause(); } catch (e) {} }
+    const a = (this._ra = new Audio('koko/' + f + '.m4a')); a.playsInline = true;
+    return new Promise((res) => { a.onended = a.onerror = res; a.play().catch(res); setTimeout(res, 6000); });
+  },
   // say a word: in the recorded voice of whoever taught it, pitched up like a parrot, or with the phone's voice
   async say(w) {
     if (w.path) {
@@ -82,12 +96,13 @@ const Parrot = (window.Parrot = {
       <g class="tail"><path d="M40 96 C30 112 26 124 24 136 L34 134 L38 122 L42 132 L50 128 C50 116 50 106 50 100 Z" fill="#d7263d"/><path d="M34 134 L38 122 L42 132" stroke="#a51a2c" stroke-width="1.5" fill="none"/></g>
       <g class="bodyp"><path d="M38 100 C26 80 34 52 58 48 C80 46 86 66 82 86 C78 104 62 114 50 112 Z" fill="#9ea4aa"/>
         <path d="M60 58 C74 60 78 78 72 94 C68 104 60 108 54 106 C64 94 66 74 60 58 Z" fill="#c3c8cd"/>
-        <path d="M62 66 q5 2 8 0 M60 74 q6 2 10 0 M59 82 q6 2 10 0 M58 90 q5 2 9 0" stroke="#aeb3b8" stroke-width="1.4" fill="none" stroke-linecap="round"/>
-        <g class="feet"><path d="M50 110 l-4 8 M50 110 l2 9 M60 108 l-2 10 M60 108 l4 9" stroke="#6b6f74" stroke-width="3" stroke-linecap="round"/></g></g>
+        <path d="M62 66 q5 2 8 0 M60 74 q6 2 10 0 M59 82 q6 2 10 0 M58 90 q5 2 9 0 M66 62 q4 2 7 0 M70 70 q3 2 6 0 M70 78 q3 2 5 0 M68 86 q3 2 5 0" stroke="#aeb3b8" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+        <path d="M50 104 C56 108 62 104 64 98 C62 106 56 112 50 112 Z" fill="#dfe2e5"/>
+        <g class="feet" stroke="#6b6f74" stroke-width="3" stroke-linecap="round"><path class="fl" d="M50 110 l-4 8 M50 110 l2 9"/><path class="fr" d="M60 108 l-2 10 M60 108 l4 9"/></g></g>
       <g class="wing"><path d="M44 62 C30 70 28 92 38 104 C46 112 56 104 58 92 C60 78 56 64 44 62 Z" fill="#7d848b"/><path d="M38 76 q8 4 16 2 M36 86 q9 4 18 1 M38 96 q8 3 14 0" stroke="#686e75" stroke-width="1.6" fill="none" stroke-linecap="round"/></g>
       ${accNeck}
       <g class="head"><circle cx="70" cy="38" r="21" fill="#a7adb3"/>
-        <path d="M58 26 q4 -2 8 0 M56 34 q4 -2 8 0" stroke="#959ba1" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+        <path d="M58 26 q4 -2 8 0 M56 34 q4 -2 8 0 M60 44 q4 -2 8 0 M54 41 q3 -1.6 6 0 M64 20 q4 -2 8 0 M62 50 q4 -2 8 0" stroke="#959ba1" stroke-width="1.3" fill="none" stroke-linecap="round"/>
         <ellipse cx="80" cy="37" rx="11" ry="9" fill="#f1f1f1"/>
         <g class="eye"><circle cx="81" cy="35" r="4.2" fill="#f3e6b0"/><circle cx="81.6" cy="35" r="2.4" fill="#111"/><circle cx="82.5" cy="34" r=".9" fill="#fff"/></g>
         <path class="lid" d="M76.8 35 a4.2 4.2 0 0 1 8.4 0 z" fill="#d9dcdf"/>
@@ -110,10 +125,11 @@ const Parrot = (window.Parrot = {
 U.screens.parrot = async (v) => {
   v.className = 'screen parrot-screen';
   v.innerHTML = `<div class="pr-head"><div><div class="pr-name" id="prn"></div><div class="muted" id="prm"></div></div><div class="pr-lvl" id="prl"></div></div>
-    <div class="pr-chips"><span class="chip" id="coins"></span><span class="chip" id="streak"></span><button class="chip go" id="gift">🎁 ${t('prDaily')}</button></div>
+    <div class="pr-chips"><span class="chip" id="coins"></span><span class="chip" id="streak"></span><button class="chip go" id="gift">🎁 ${t('prDaily')}</button><button class="chip go" id="real">🎧 ${t('prRealS')}</button></div>
     <div class="pr-room" id="room">
       <svg class="pr-bg" viewBox="0 0 360 420" preserveAspectRatio="none" id="rbg"></svg>
       <div class="pr-bird" id="bird">${Parrot.svg()}<div class="pr-bubble hidden" id="bub"></div><div class="pr-wish hidden" id="wish"></div></div>
+      <button class="pr-photo" id="rph" aria-label="${t('prReal')}"><img src="koko/photo.jpg" alt=""></button>
       <div class="pr-fx" id="rfx"></div>
     </div>
     <div class="card pr-stats" id="pst"></div>
@@ -168,6 +184,13 @@ U.screens.parrot = async (v) => {
   const fx = (emoji, n = 5) => { const f = $('#rfx'); if (!f) return; const r = bird.getBoundingClientRect(), rr = room.getBoundingClientRect(); for (let i = 0; i < n; i++) { const s = document.createElement('span'); s.textContent = emoji; s.style.left = r.left - rr.left + r.width * (0.2 + Math.random() * 0.6) + 'px'; s.style.top = r.top - rr.top + r.height * 0.3 + 'px'; s.style.animationDelay = i * 0.08 + 's'; f.appendChild(s); setTimeout(() => s.remove(), 1700); } };
   const pose = (cls, ms = 1200) => { bird.classList.add(cls); setTimeout(() => bird.classList.remove(cls), ms); };
   const talk = async (w) => { bird.classList.add('talking'); bubble(w.text, 2600); await Parrot.say(w); bird.classList.remove('talking'); };
+  // its real voice from the videos; a named clip shows what it says
+  const talkReal = async (f) => {
+    const list = Parrot.realList(); if (!list.length) return false;
+    f = f || list[Math.floor(Math.random() * list.length)];
+    const nm = Parrot.real.names[f]; bird.classList.add('talking'); bubble(nm || '🎶', 2200);
+    await Parrot.playReal(f); bird.classList.remove('talking'); return true;
+  };
 
   // ---------- panels ----------
   const panels = () => {
@@ -347,6 +370,17 @@ U.screens.parrot = async (v) => {
     U.sheet(`<div class="shop-head"><h3>${t('prShop')}</h3><span class="shop-coins"></span></div><div class="shop-tabs seg"></div><div class="shop-grid"></div><div class="muted center" style="font-size:13px;margin-top:8px">${t('shopHint')}</div>`, (sh) => render(sh));
   };
   $('#aS').onclick = () => shop();
+  // the real parrot's sounds: listen, name what it says, hide what isn't it
+  const realSheet = () => {
+    const row = (f, i) => { const hid = Parrot.real.hide.includes(f); return `<div class="pr-rv ${hid ? 'off' : ''}" data-f="${f}"><button class="pr-say" data-play="${f}">▶</button><input class="grow" data-name="${f}" value="${h(Parrot.real.names[f] || '')}" placeholder="${t('prRealName')} ${i + 1}"><button class="pr-rvx" data-hide="${f}">${hid ? '↺' : '✕'}</button></div>`; };
+    U.sheet(`<h3>🎧 ${t('prReal')}</h3><div class="pr-rph"><img src="koko/photo.jpg" alt=""><p class="muted">${t('prRealHint')}</p></div><div class="pr-rvs">${Parrot.REAL.map(row).join('')}</div>`, (sh) => {
+      sh.querySelectorAll('[data-play]').forEach((b) => (b.onclick = () => { const f = b.dataset.play; b.textContent = '🔊'; talkReal(f).then(() => (b.textContent = '▶')); }));
+      sh.querySelectorAll('[data-name]').forEach((inp) => (inp.onchange = () => { const v = inp.value.trim().slice(0, 40); if (v) Parrot.real.names[inp.dataset.name] = v; else delete Parrot.real.names[inp.dataset.name]; Parrot.saveReal(); U.toast('✓'); }));
+      sh.querySelectorAll('[data-hide]').forEach((b) => (b.onclick = () => { const f = b.dataset.hide, H = Parrot.real.hide, i = H.indexOf(f); if (i >= 0) H.splice(i, 1); else H.push(f); Parrot.saveReal(); const r = b.closest('.pr-rv'); r.classList.toggle('off', i < 0); b.textContent = i < 0 ? '↺' : '✕'; }));
+    });
+  };
+  $('#real').onclick = realSheet; $('#rph').onclick = realSheet;
+  Parrot.loadReal();
   const refreshBird = () => { const svg = bird.querySelector('.parrot'); const tr = svg.style.transform; svg.outerHTML = Parrot.svg('', st.wear); bird.querySelector('.parrot').style.transform = tr; };
   // ---------- daily gift, tasks and streak ----------
   $('#gift').onclick = () => {
@@ -382,7 +416,8 @@ U.screens.parrot = async (v) => {
     // belly tickle or a word
     const learned = st.words.filter((w) => w.prog >= 100), words = vocab();
     pose('tickle', 700);
-    if (learned.length && Math.random() < 0.55) talk(learned[Math.floor(Math.random() * learned.length)]);
+    if (Parrot.realList().length && Math.random() < 0.4) talkReal();
+    else if (learned.length && Math.random() < 0.55) talk(learned[Math.floor(Math.random() * learned.length)]);
     else if (words.length && Math.random() < 0.6) talk({ text: words[Math.floor(Math.random() * words.length)] });
     else { Parrot.squawk(); bubble(LANG === 'ar' ? 'هههه 🤭' : 'hehe 🤭', 1200); }
   };
@@ -406,10 +441,12 @@ U.screens.parrot = async (v) => {
         if (Math.random() < 0.6) await goTo(next);
         const learned = st.words.filter((w) => w.prog >= 100);
         const words = vocab();
-        if (m === 'happy' && learned.length && Math.random() < 0.3) talk(learned[Math.floor(Math.random() * learned.length)]);
+        if (m !== 'sad' && Parrot.realList().length && Math.random() < 0.3) talkReal();
+        else if (spot === 'floor' && Math.random() < 0.6) pose('eating', 1800);
+        else if (m === 'happy' && learned.length && Math.random() < 0.3) talk(learned[Math.floor(Math.random() * learned.length)]);
         else if (m === 'happy' && words.length && Math.random() < 0.2) talk({ text: words[Math.floor(Math.random() * words.length)] });
         else if (st.wish && !st.wish.done && Math.random() < 0.3) { Parrot.squawk(); pose('bob', 900); const wl = $('#wish'); if (wl) { wl.classList.remove('nudge'); void wl.offsetWidth; wl.classList.add('nudge'); } }
-        else pose(['preen', 'tilt', 'stretch', 'bob'][Math.floor(Math.random() * 4)], 1400);
+        else { const p = ['preen', 'tilt', 'stretch', 'bob', 'footscratch', 'fluff', 'oneleg'][Math.floor(Math.random() * 7)]; pose(p, p === 'oneleg' ? 4000 : 1600); }
       }
     }
     setTimeout(life, 6000 + Math.random() * 6000);
@@ -417,6 +454,7 @@ U.screens.parrot = async (v) => {
 
   // ---------- live from the other phone ----------
   const onSet = (p) => {
+    if (p.new && p.new.key === 'kokoReal') { try { Parrot.real = Object.assign({ hide: [], names: {} }, JSON.parse(p.new.value)); } catch (e) {} return; }
     if (!p.new || p.new.key !== 'parrot') return;
     try {
       const s = JSON.parse(p.new.value), fresh = s.last && (!st.last || s.last.at !== st.last.at) && s.last.by !== U.uid;
