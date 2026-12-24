@@ -596,3 +596,11 @@ body.ludo-on #tabs button.on { color: #8fb8ff; }
 .pg-pads { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .pg-pads button { width: 130px; height: 130px; border-radius: 28px; background: var(--c); opacity: .55; box-shadow: inset 0 0 0 4px rgba(255,255,255,.6), 0 8px 18px rgba(0,0,0,.15); transition: opacity .1s, transform .1s; }
 .pg-pads button.on { opacity: 1; transform: scale(1.06); box-shadow: inset 0 0 0 4px #fff, 0 0 26px var(--c); }
+
+/* WhatsApp-style message ticks */
+.msg .meta .tk { flex: none; margin-inline-start: 1px; }
+.msg .meta .tk.seen { color: #34b7f1; }
+.msg.me .meta:has(.tk.seen) { opacity: .95; }
+.msg.me .meta:has(.tk.seen) > :not(.tk) { opacity: .65; }
+.msg.me:not(.media):not(.miss) .meta .tk.seen { color: #8ff6ff; filter: drop-shadow(0 0 2px rgba(0,30,80,.45)); stroke-width: 2; }
+.msg.me:not(.media):not(.miss) .meta .tk.seen path { stroke-width: 2.1; }

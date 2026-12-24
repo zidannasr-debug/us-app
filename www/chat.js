@@ -9,8 +9,27 @@ const Chat = (window.Chat = {
     });
     U.on('presence', () => this.updateHead());
     U.on('db:messages', (p) => this.onChange(p));
-    U.on('resume', () => { if (this.open) { this.load(); this.markSeen(); } else this.checkHug(); });
-    this.checkHug();
+    U.on('resume', () => { if (this.open) { this.load(); this.markSeen(); } else this.checkHug(); this.ackLatest(); this.loadRecv(); });
+    // delivery ticks: each phone keeps the id of the last message it received in settings 'recv:<its uid>'
+    U.on('db:settings', (p) => { const r = p.new || {}; if (U.partner && r.key === 'recv:' + U.partner.id) { this.recv = +r.value || 0; if (this.open) this.render(false); } });
+    this.checkHug(); this.ackLatest(); this.loadRecv();
+  },
+  recv: 0,
+  async loadRecv() {
+    if (!U.partner) return;
+    const { data } = await U.sb.from('settings').select('*').eq('key', 'recv:' + U.partner.id).maybeSingle();
+    const v = data ? +data.value || 0 : 0;
+    if (v !== this.recv) { this.recv = v; if (this.open) this.render(false); }
+  },
+  // tell the other phone its messages reached this one
+  ack(id) {
+    if (!id || id <= (this._acked || 0)) return;
+    this._acked = id;
+    U.setSetting('recv:' + U.uid, String(id)).then(() => {}, () => { this._acked = 0; });
+  },
+  async ackLatest() {
+    const { data } = await U.sb.from('messages').select('id').neq('sender', U.uid).order('id', { ascending: false }).limit(1);
+    if (data && data[0]) this.ack(data[0].id);
   },
   // a make-up that came while the app was closed: play the hug as soon as the app opens, whatever the screen
   async checkHug() {
@@ -49,7 +68,7 @@ const Chat = (window.Chat = {
     if (p.eventType === 'INSERT') {
       if (!this.msgs.some((m) => m.id === row.id)) this.msgs.push(row);
       this.msgs = this.msgs.filter((m) => !(m._tmp && m.sender === row.sender && m.body === row.body && m.kind === row.kind));
-      if (row.sender !== U.uid) { U.partnerTyping = false; if (this.open && !document.hidden) this.markSeen(); else U.beep(880, 120); if (row.kind === 'miss') { U.burst('❤️'); U.haptic('beat'); } if (row.kind === 'makeup') this.hugFor(row); }
+      if (row.sender !== U.uid) { this.ack(row.id); U.partnerTyping = false; if (this.open && !document.hidden) this.markSeen(); else U.beep(880, 120); if (row.kind === 'miss') { U.burst('❤️'); U.haptic('beat'); } if (row.kind === 'makeup') this.hugFor(row); }
     } else if (p.eventType === 'UPDATE') {
       const i = this.msgs.findIndex((m) => m.id === row.id); if (i >= 0) this.msgs[i] = row;
     }
@@ -143,8 +162,18 @@ const Chat = (window.Chat = {
     else if (m.kind === 'makeup') body = `<span class="h">🤗</span>${h(m.body || '')}`;
     else body = `<span class="tx">${h(m.body)}</span>`;
     const q = m.reply_to && byId[m.reply_to] ? `<div class="quote" data-to="${m.reply_to}">${h(this.preview(byId[m.reply_to]))}</div>` : '';
-    const ticks = mine && isLastMine ? (m.seen_at ? (LANG === 'ar' ? '· اتقرت' : '· Read') : m._tmp ? '' : (LANG === 'ar' ? '· وصلت' : '· Delivered')) : '';
+    const ticks = mine ? this.ticks(m) : '';
     return `<div class="${cls}" data-id="${m.id}" id="m${m.id}">${q}${body}<div class="meta">${m.pinned ? I('pin', 11) : ''}${U.fmtTime(m.created_at)} ${ticks}</div>${reacts.length ? `<div class="reacts">${reacts.join('')}</div>` : ''}</div>`;
+  },
+
+  // WhatsApp-style ticks: clock while sending, one grey tick sent, two grey delivered, two blue seen
+  ticks(m) {
+    if (m._tmp) return '<svg class="tk wait" viewBox="0 0 16 16" width="13" height="13"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5V8l2.3 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+    const seen = !!m.seen_at, got = seen || (this.recv && m.id <= this.recv);
+    const one = '<path d="M1.5 8.6l3.4 3.4L12 4.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>';
+    const two = '<path d="M1 8.6l3.4 3.4L11.5 4.6M7.6 11.4l.6.6 7.1-7.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>';
+    const lbl = seen ? t('tickSeen') : got ? t('tickGot') : t('tickSent');
+    return `<svg class="tk ${seen ? 'seen' : got ? 'got' : 'sent'}" viewBox="0 0 17 16" width="${got ? 17 : 14}" height="14" role="img" aria-label="${lbl}">${got ? two : one}</svg>`;
   },
 
   // an upset message counts as answered once I reacted to it or a make-up message replies to it

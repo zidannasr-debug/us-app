@@ -453,7 +453,7 @@ function editDate(key, cur) {
     const rm = $('#rm', s); if (rm) rm.onclick = async () => { await U.sb.from('settings').delete().eq('key', key); close(); U.go('home'); };
   });
 }
-U.on('db:settings', () => { if (U.tab === 'home') U.go('home'); });
+U.on('db:settings', (p) => { const k = (p && p.new && p.new.key) || ''; if (/^recv:/.test(k)) return; if (U.tab === 'home') U.go('home'); });
 U.on('profiles', () => { if (U.tab === 'home') U.go('home'); });
 
 // ================= MORE =================
