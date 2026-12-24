@@ -20,6 +20,8 @@ const ICONS = {
   hug: '<path d="M12 20s-7-4.4-7-9.5A3.5 3.5 0 0 1 12 8a3.5 3.5 0 0 1 7 2.5C19 15.6 12 20 12 20z"/><path d="M2.5 13.5c1.5 1.8 3.4 2.6 5 2.6M21.5 13.5c-1.5 1.8-3.4 2.6-5 2.6"/>',
   dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/>',
   cards: '<rect x="3" y="6" width="11" height="15" rx="2" transform="rotate(-12 8.5 13.5)"/><rect x="9" y="4" width="11" height="15" rx="2" transform="rotate(10 14.5 11.5)"/>',
+  paw: '<circle cx="7" cy="9" r="2"/><circle cx="12" cy="6.5" r="2"/><circle cx="17" cy="9" r="2"/><path d="M12 12c-3 0-5.5 3-5.5 5.3 0 1.6 1.3 2.2 2.8 2.2 1.1 0 1.8-.6 2.7-.6s1.6.6 2.7.6c1.5 0 2.8-.6 2.8-2.2C17.5 15 15 12 12 12z"/>',
+  radio: '<rect x="6" y="7" width="12" height="14" rx="2.5"/><path d="M9 7V3M9 11h6M9 14h6"/><circle cx="12" cy="17.5" r="1.2"/>',
   play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/>',
   stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',

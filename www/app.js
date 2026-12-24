@@ -50,6 +50,7 @@ const U = (window.U = {
     if (window.Calls) Calls.init();
     if (window.Chat) Chat.init();
     if (window.Draw) Draw.init();
+    if (window.Walkie) Walkie.init();
   },
 
   async loadProfiles() {
@@ -413,6 +414,7 @@ U.screens.home = async (v) => {
       <button class="widget" id="miss" style="color:var(--pink)">${I('heartF')}<span style="color:var(--text)">${tMe('missYou').replace(' ❤️', '')}</span></button>
       <button class="widget" id="touchB" style="color:var(--blue)">${I('hand')}<span style="color:var(--text)">${t('touch')}</span></button>
     </div>
+    <div class="card pet-home" id="petCard" style="margin-top:12px"></div>
     <div id="counters"></div>
     <div class="card" style="margin-top:12px" id="distCard"></div>`;
   U.fillMedia(v);
@@ -438,6 +440,7 @@ U.screens.home = async (v) => {
   $('#miss').onclick = () => Chat.sendMiss();
   $('#touchB').onclick = () => Extras.touch();
   Extras.distanceCard($('#distCard'));
+  if (window.Pet) Pet.card($('#petCard'));
 };
 
 function editDate(key, cur) {
@@ -457,9 +460,10 @@ U.on('profiles', () => { if (U.tab === 'home') U.go('home'); });
 U.screens.more = (v) => {
   const cell = ([k, ic, col, l]) => `<button class="cell" data-k="${k}"><span class="sq" style="background:var(--${col})">${I(ic)}</span><span class="grow">${l}</span>${I('chevron', 18, 'chev')}</button>`;
   const g1 = [['games', 'game', 'green', t('games')], ['star', 'starF', 'indigo', t('star')], ['moon', 'moonF', 'teal', t('moon')]];
+  const g0 = [['pet', 'paw', 'orange', t('ourPet')], ['walkie', 'radio', 'teal', t('walkie')]];
   const g2 = [['letters', 'envelope', 'pink', t('letters')], ['dreams', 'list', 'orange', t('dreams')], ['touch', 'hand', 'blue', t('touch')], ['punch', 'fist', 'red', t('punch')], ['makeup', 'hug', 'pink', t('makeUpIcon')]];
   const g3 = [['profile', 'gear', 'gray', t('settings')]];
-  v.innerHTML = `${U.title(t('more'))}<div class="group">${g1.map(cell).join('')}</div><div class="group">${g2.map(cell).join('')}</div><div class="group">${g3.map(cell).join('')}</div>`;
+  v.innerHTML = `${U.title(t('more'))}<div class="group">${g0.map(cell).join('')}</div><div class="group">${g1.map(cell).join('')}</div><div class="group">${g2.map(cell).join('')}</div><div class="group">${g3.map(cell).join('')}</div>`;
   $$('.cell', v).forEach((b) => (b.onclick = () => (b.dataset.k === 'touch' ? Extras.touch() : b.dataset.k === 'makeup' ? Chat.makeUpSheet() : U.go(b.dataset.k))));
 };
 
