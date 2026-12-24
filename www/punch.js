@@ -94,9 +94,12 @@ const Punch = (window.Punch = {
     let soft = null, tones = {}, bandages = [], blush = 0, dizzy = 0;
     // ---- realistic head: estimate the face's 3D shape from the photo (468-point face mesh) ----
     let meshFace = null; // { eyes: [[u,v],[u,v]], cheek: [u,v] } in texture pixels
-    const buildMeshHead = async (im) => {
+    const buildMeshHead = async (im, pre) => {
       const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S;
       const c = cv.getContext('2d'); c.drawImage(im, 0, 0, S, S);
+      let pts, tri;
+      if (pre) { const k = S / pre.w; pts = pre.mesh.map((p) => [p[0] * k, p[1] * k, p[2] * k]); tri = pre.tri; }
+      else {
       const { default: Human } = await import('./human/human.esm.js');
       const human = Punch._human || (Punch._human = new Human({ backend: 'webgl', modelBasePath: './human/models/', debug: false,
         face: { enabled: true, detector: { rotation: false, maxDetected: 1 }, mesh: { enabled: true }, iris: { enabled: false }, attention: { enabled: false }, description: { enabled: false }, emotion: { enabled: false }, antispoof: { enabled: false }, liveness: { enabled: false } },
@@ -105,7 +108,8 @@ const Punch = (window.Punch = {
       const res = await human.detect(cv);
       const fm = res.face && res.face[0];
       if (!fm || !fm.mesh || fm.mesh.length < 468) return false;
-      const pts = fm.mesh.slice(0, 468), tri = human.faceTriangulation;
+      pts = fm.mesh.slice(0, 468); tri = human.faceTriangulation;
+      }
       // colours from the photo
       const avg = (x, y, w, h) => { const d = c.getImageData(Math.max(0, x), Math.max(0, y), Math.max(1, w), Math.max(1, h)).data; let r = 0, g = 0, b = 0; const n = d.length / 4; for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; } return new THREE.Color(r / n / 255, g / n / 255, b / n / 255); };
       const P = (i) => pts[i];
@@ -231,7 +235,16 @@ const Punch = (window.Punch = {
     };
     let perf = 0;
     drawFace();
-    if (p.avatar) U.mediaUrl(p.avatar).then((url) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = async () => {
+    // fixed, ready-made models (baked in the app) come first; otherwise build one from the profile photo
+    const FIXED = { m: 'naser' };
+    const fixed = FIXED[p.gender];
+    if (fixed) {
+      fetch(`models/${fixed}.json`).then((r) => r.json()).then((pre) => {
+        const im = new Image();
+        im.onload = async () => { try { await buildMeshHead(im, pre); } catch (e) { console.warn('fixed head', e); } drawFace(); };
+        im.src = `models/${fixed}.jpg`;
+      }).catch(() => {});
+    } else if (p.avatar) U.mediaUrl(p.avatar).then((url) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = async () => {
         let ok = false;
         try { ok = await buildMeshHead(im); } catch (e) { console.warn('face mesh', e); }
         if (!ok) { try { prepPhoto(im); } catch (e) {} }
