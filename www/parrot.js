@@ -435,6 +435,8 @@ U.screens.parrot = async (v) => {
   const life = async () => {
     if (!alive) return;
     if (st.trip && Date.now() < st.trip.until) { setTimeout(life, 8000); return; }
+    if (window.ParrotToys && ParrotToys.playing) { setTimeout(life, 4000); return; }
+    if (window.ParrotToys && !busy && !Parrot.asleep() && !bird.classList.contains('talking') && Math.random() < 0.3 && (await ParrotToys.auto())) { setTimeout(life, 9000 + Math.random() * 7000); return; }
     if (window.ParrotMore && !busy && !Parrot.asleep() && Math.random() < 0.14 && (await ParrotMore.lifeTick())) { setTimeout(life, 9000 + Math.random() * 6000); return; }
     const m = Parrot.mood(st);
     if (!busy && !bird.classList.contains('talking')) {
@@ -472,7 +474,8 @@ U.screens.parrot = async (v) => {
   U.on('db:settings', onSet); U.on('presence', onPres);
   const onResize = () => place(spot); addEventListener('resize', onResize);
   const iv = setInterval(() => { panels(); drawRoom(); }, 60000);
-  U.onLeave(() => { alive = false; Parrot.ctx = null; if (window.ParrotMore) ParrotMore.leave(); clearInterval(iv); removeEventListener('resize', onResize); U.off('db:settings', onSet); U.off('presence', onPres); stopTalk(); });
-  Parrot.ctx = { talk, bubble, pose, fx, goTo, did, panels, drawRoom, refreshBird, place, bird, room, v, get st() { return st; }, set st(x) { st = x; }, spot: () => spot, alive: () => alive };
+  U.onLeave(() => { alive = false; Parrot.ctx = null; if (window.ParrotMore) ParrotMore.leave(); if (window.ParrotToys) ParrotToys.leave(); clearInterval(iv); removeEventListener('resize', onResize); U.off('db:settings', onSet); U.off('presence', onPres); stopTalk(); });
+  Parrot.ctx = { talk, bubble, pose, fx, goTo, did, panels, drawRoom, refreshBird, place, bird, room, v, spots: SPOTS, face: (d) => { facing = d; const p = bird.querySelector('.parrot'); if (p) p.style.transform = `scaleX(${d})`; }, get st() { return st; }, set st(x) { st = x; }, spot: () => spot, alive: () => alive };
+  if (window.ParrotToys) ParrotToys.mount(Parrot.ctx);
   drawRoom(); panels(); requestAnimationFrame(() => { place(spot); setTimeout(life, 2500); if (window.ParrotMore) ParrotMore.onScreen(Parrot.ctx); });
 };

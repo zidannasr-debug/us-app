@@ -797,3 +797,13 @@ body.pm-flash::after { content: ''; position: fixed; inset: 0; background: #fff;
 .pm-rh-fb { height: 30px; font-size: 24px; font-weight: 900; opacity: 0; transition: opacity .15s; } .pm-rh-fb.show { opacity: 1; } .pm-rh-fb.perfect { color: #ffd60a; } .pm-rh-fb.good { color: #30d158; } .pm-rh-fb.miss { color: #ff6b6b; }
 .pm-rh-cb { height: 26px; font-size: 22px; font-weight: 900; color: #ff9f0a; } .pm-rh-hint { font-size: 14px; color: rgba(255,255,255,.7); }
 .pm-grid:has(.pm-fcell) { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+
+/* ===== Koko's toys ===== */
+.pt-toys { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; overflow: visible; }
+.pt-toys [data-toy] { pointer-events: auto; cursor: pointer; }
+.pt-roll { transform-box: fill-box; transform-origin: center; }
+.pt-blocks { transform-box: view-box; transform-origin: 268px 0; }
+.pt-box { transform-box: fill-box; transform-origin: 50% 100%; }
+.pt-lid { transform-box: fill-box; transform-origin: 0% 100%; }
+.pt-mirror .pt-shine { animation: pulse 3s infinite; }
+.pt-blocks { transform-origin: 292px 0; }
