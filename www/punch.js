@@ -60,6 +60,28 @@ const Punch = (window.Punch = {
     const ftex = new THREE.CanvasTexture(fc);
     const face = new THREE.Mesh(new THREE.CircleGeometry(0.66, 48), new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.7 }));
     face.position.set(0, -0.08, 0.955); headG.add(face);
+    // photo head: an egg-shaped head with the photo wrapped on the front and a nose, brow and chin pushed out
+    const makePhotoHead = () => {
+      const g = new THREE.SphereGeometry(0.9, 72, 56), pos = g.attributes.position, uv = g.attributes.uv;
+      const bump = (x, y, cx, cy, r) => Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * r * r));
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i); let z = pos.getZ(i);
+        if (z > 0) {
+          const k = z / 0.9;
+          z += k * (0.17 * bump(x, y, 0, -0.12, 0.1) + 0.06 * bump(x, y, 0, 0.18, 0.28) + 0.05 * bump(x, y, 0, -0.62, 0.18) - 0.05 * bump(Math.abs(x), y, 0.3, 0.12, 0.12));
+          pos.setZ(i, z);
+        }
+        // the photo faces forward; the back of the head takes the hair colour at the texture's top edge
+        if (z > -0.15) uv.setXY(i, 0.5 + x / 0.9 * 0.5, 0.5 + y / 0.9 * 0.5);
+        else uv.setXY(i, 0.5, 0.995);
+      }
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.75 }));
+      m.scale.set(0.95, 1.28, 0.95); m.position.y = 0.3; m.castShadow = true;
+      headG.add(m);
+      head.visible = hair.visible = face.visible = false;
+      hittable.push(m);
+    };
     const arms = [-1, 1].map((s) => {
       const a = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.8, 8, 16), mat(bodyCol)); a.castShadow = true;
       const g = new THREE.Group(); g.position.set(0.85 * s, 2.45, 0); a.position.y = -0.5; g.add(a);
@@ -69,22 +91,38 @@ const Punch = (window.Punch = {
     const hittable = [base, body, head, face, ...arms.map((x) => x.g.children[0])];
 
     // face drawing
-    let photo = null, bandages = [], blush = 0, dizzy = 0;
+    let soft = null, tones = {}, bandages = [], blush = 0, dizzy = 0;
+    const prepPhoto = (im) => {
+      const S = 512; const cv = document.createElement('canvas'); cv.width = cv.height = S;
+      const c = cv.getContext('2d');
+      c.drawImage(im, 0, 0, S, S);
+      const px = (x, y, w, h) => { const d = c.getImageData(x, y, w, h).data; let r = 0, g = 0, b = 0; const n = d.length / 4; for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; } const hx = (v) => Math.round(v / n).toString(16).padStart(2, '0'); return '#' + hx(r) + hx(g) + hx(b); };
+      tones = { skin: px(S * 0.4, S * 0.5, S * 0.2, S * 0.12), hair: px(S * 0.35, S * 0.03, S * 0.3, S * 0.08) };
+      const m = c.createRadialGradient(S / 2, S * 0.5, S * 0.33, S / 2, S * 0.5, S * 0.5);
+      m.addColorStop(0, '#000'); m.addColorStop(1, '#0000');
+      c.globalCompositeOperation = 'destination-in'; c.fillStyle = m; c.fillRect(0, 0, S, S);
+      soft = cv; makePhotoHead();
+    };
     const drawFace = () => {
       const c = fc.getContext('2d'); const S = 512;
       c.clearRect(0, 0, S, S);
-      c.save(); c.beginPath(); c.arc(S / 2, S / 2, S / 2, 0, 7); c.clip();
-      if (photo) { const s = Math.max(S / photo.width, S / photo.height); c.drawImage(photo, (S - photo.width * s) / 2, (S - photo.height * s) / 2, photo.width * s, photo.height * s); }
-      else { c.fillStyle = '#f1c27d'; c.fillRect(0, 0, S, S); c.fillStyle = '#3b2a20'; c.font = 'bold 230px -apple-system, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText((p.name || '?')[0], S / 2, S / 2 + 10); }
+      c.save();
+      if (soft) {
+        // skin and hair colours taken from the photo, then the photo with soft edges on top
+        c.fillStyle = tones.skin; c.fillRect(0, 0, S, S);
+        const hg = c.createLinearGradient(0, 0, 0, S * 0.42); hg.addColorStop(0, tones.hair); hg.addColorStop(1, tones.hair + '00'); c.fillStyle = hg; c.fillRect(0, 0, S, S * 0.42);
+        c.drawImage(soft, 0, 0, S, S);
+      } else {
+        c.beginPath(); c.arc(S / 2, S / 2, S / 2, 0, 7); c.clip(); c.fillStyle = '#f1c27d'; c.fillRect(0, 0, S, S); c.fillStyle = '#3b2a20'; c.font = 'bold 230px -apple-system, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText((p.name || '?')[0], S / 2, S / 2 + 10); }
       if (blush > 0.02) { c.fillStyle = `rgba(255,40,60,${0.45 * blush})`; c.fillRect(0, 0, S, S); }
       c.restore();
       bandages.forEach((b) => { c.save(); c.translate(b.x, b.y); c.rotate(b.r); c.fillStyle = '#f6d3a8'; c.strokeStyle = '#d9a873'; c.lineWidth = 4; c.beginPath(); c.moveTo(-50, -22); c.arcTo(70, -22, 70, 22, 20); c.arcTo(70, 22, -70, 22, 20); c.arcTo(-70, 22, -70, -22, 20); c.arcTo(-70, -22, 70, -22, 20); c.closePath(); c.fill(); c.stroke(); c.fillStyle = '#e8b989'; c.fillRect(-22, -22, 44, 44); c.restore(); });
-      if (dizzy > 0.05) { c.save(); c.globalAlpha = Math.min(1, dizzy); c.strokeStyle = '#fff'; c.lineWidth = 10; [[175, 210], [337, 210]].forEach(([x, y]) => { c.beginPath(); for (let a = 0; a < 12; a += 0.3) c.lineTo(x + Math.cos(a + perf / 200) * a * 4, y + Math.sin(a + perf / 200) * a * 4); c.stroke(); }); c.restore(); }
+      if (dizzy > 0.05) { c.save(); c.globalAlpha = Math.min(1, dizzy); c.strokeStyle = '#fff'; c.lineWidth = 10; (soft ? [[150, 250], [350, 250]] : [[175, 210], [337, 210]]).forEach(([x, y]) => { c.beginPath(); for (let a = 0; a < 12; a += 0.3) c.lineTo(x + Math.cos(a + perf / 200) * a * 4, y + Math.sin(a + perf / 200) * a * 4); c.stroke(); }); c.restore(); }
       ftex.needsUpdate = true;
     };
     let perf = 0;
     drawFace();
-    if (p.avatar) U.mediaUrl(p.avatar).then((url) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { photo = im; drawFace(); }; im.src = url; }).catch(() => {});
+    if (p.avatar) U.mediaUrl(p.avatar).then((url) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { try { prepPhoto(im); } catch (e) {} drawFace(); }; im.src = url; }).catch(() => {});
 
     // ---- motion: the figure is a spring that tips over and springs back ----
     const tilt = { x: 0, z: 0, vx: 0, vz: 0 }, squash = { v: 0, s: 1 }, headJolt = { x: 0, vx: 0 };
