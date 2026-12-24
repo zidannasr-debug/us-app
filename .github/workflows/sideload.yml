@@ -1,0 +1,53 @@
+# Builds an unsigned test copy of the iPhone app (Us.ipa) to install with Sideloadly.
+# Sideloadly signs it with your own Apple ID on your computer. Run it by hand from the Actions tab.
+name: Sideload build
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: sideload
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Copy the app into the iOS project
+        run: npx cap sync ios
+
+      - name: Build without signing
+        working-directory: ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            build
+
+      - name: Pack Us.ipa
+        run: |
+          APP=$(find "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -1)
+          echo "app: $APP"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/Us.ipa" Payload
+          ls -lh "$GITHUB_WORKSPACE/Us.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Us-ipa
+          path: Us.ipa
+          retention-days: 14
