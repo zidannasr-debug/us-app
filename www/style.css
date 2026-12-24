@@ -753,3 +753,14 @@ body.pm-flash::after { content: ''; position: fixed; inset: 0; background: #fff;
 .pm-mv { text-align: center; margin-top: 14px; color: rgba(255,255,255,.7); }
 .pm-game { display: flex; flex-direction: column; }
 .pm-game { background: radial-gradient(120% 70% at 50% 0%, #2a2340, #0b0b12 70%) !important; }
+
+/* ===== More list: soft single card ===== */
+.group.mlist { border-radius: 20px; border: .5px solid var(--sep); }
+.group.mlist + .group.mlist { margin-top: 16px; }
+.mlist .cell { min-height: 54px; padding: 10px 14px; gap: 14px; font-size: 16px; transition: background .15s; }
+:root[data-th] .mlist .cell { background: transparent; }
+.mlist .cell:active { background: var(--fill2) !important; }
+.mlist .cell + .cell::before { inset-inline-start: 64px; }
+.mlist .mic { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); }
+.mlist .mic svg { width: 18px; height: 18px; }
+.mlist .chev { opacity: .6; }
