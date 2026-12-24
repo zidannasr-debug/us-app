@@ -43,10 +43,16 @@ const Calls = (window.Calls = {
     const id = crypto.randomUUID();
     this.cur = { id, kind, role: 'caller', state: 'calling', facing: 'user', pending: [] };
     this.ui();
-    try { this.cur.local = await this.media(kind); } catch (e) { U.toast(t('error')); return this.finish('ended'); }
+    const c = this.cur;
+    let local;
+    try { local = await this.media(kind); } catch (e) { U.toast(t('error')); return this.cur === c && this.finish('ended'); }
+    if (this.cur !== c) return local.getTracks().forEach((tr) => tr.stop()); // hung up while waiting
+    c.local = local;
     this.attachLocal();
-    this.cur.iceServers = await this.ice();
+    c.iceServers = await this.ice();
+    if (this.cur !== c) return;
     await U.sb.from('calls').insert({ id, kind, status: 'ringing' });
+    if (this.cur !== c) return U.sb.from('calls').update({ status: 'missed', ended_at: new Date().toISOString() }).eq('id', id).then(() => {});
     U.push(kind === 'video' ? 'video' : 'call', 'call-' + id);
     const ring = () => U.send('call:ring', { id, kind });
     ring(); this.cur.ringIv = setInterval(ring, 3000);
@@ -86,9 +92,13 @@ const Calls = (window.Calls = {
     const c = this.cur; if (!c) return;
     this.stopRinging();
     c.state = 'connecting'; this.ui();
-    try { c.local = await this.media(c.kind); } catch (e) { U.toast(t('error')); return this.decline(); }
+    let local;
+    try { local = await this.media(c.kind); } catch (e) { U.toast(t('error')); return this.cur === c && this.decline(); }
+    if (this.cur !== c) return local.getTracks().forEach((tr) => tr.stop()); // caller hung up meanwhile
+    c.local = local;
     this.attachLocal();
     c.iceServers = await this.ice();
+    if (this.cur !== c) return c.local.getTracks().forEach((tr) => tr.stop());
     this.makePc();
     c.local.getTracks().forEach((tr) => c.pc.addTrack(tr, c.local));
     U.send('call:accept', { id: c.id });

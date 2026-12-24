@@ -336,7 +336,7 @@ const Punch = (window.Punch = {
       r.render(scene, cam);
     };
     raf = requestAnimationFrame(loop);
-    U.onLeave(() => { cancelAnimationFrame(raf); ro.disconnect(); canvas.removeEventListener('pointerdown', onDown); r.dispose(); });
+    U.onLeave(() => { cancelAnimationFrame(raf); ro.disconnect(); canvas.removeEventListener('pointerdown', onDown); r.dispose(); r.forceContextLoss(); });
     Punch._dbg = { cam, scene, r, headG, fig };
     this.ui();
   },

@@ -125,7 +125,7 @@ const Chat = (window.Chat = {
     else if (m.kind === 'image') body = m._tmp ? `<div class="muted">${t('loading')}</div>` : `<img class="ph" data-media="${h(m.body)}" alt="">`;
     else if (m.kind === 'voice') body = m._tmp ? `<div class="muted">${t('loading')}</div>` : `<audio controls preload="none" data-media="${h(m.body)}"></audio>`;
     else if (m.kind === 'miss') body = `<span class="h">❤️</span>${h(m.body || '')}`;
-    else if (m.kind === 'upset') body = `<span class="h">😤</span>${h(m.body || '')}${!mine && !m.answered ? `<button class="btn small" data-makeup="${m.id}" style="margin:8px auto 0">${t('makeUp')}</button>` : ''}`;
+    else if (m.kind === 'upset') body = `<span class="h">😤</span>${h(m.body || '')}${!mine && !this.madeUp(m, byId) ? `<button class="btn small" data-makeup="${m.id}" style="margin:8px auto 0">${t('makeUp')}</button>` : ''}`;
     else if (m.kind === 'makeup') body = `<span class="h">🤗</span>${h(m.body || '')}`;
     else body = `<span class="tx">${h(m.body)}</span>`;
     const q = m.reply_to && byId[m.reply_to] ? `<div class="quote" data-to="${m.reply_to}">${h(this.preview(byId[m.reply_to]))}</div>` : '';
@@ -133,15 +133,22 @@ const Chat = (window.Chat = {
     return `<div class="${cls}" data-id="${m.id}" id="m${m.id}">${q}${body}<div class="meta">${m.pinned ? I('pin', 11) : ''}${U.fmtTime(m.created_at)} ${ticks}</div>${reacts.length ? `<div class="reacts">${reacts.join('')}</div>` : ''}</div>`;
   },
 
+  // an upset message counts as answered once I reacted to it or a make-up message replies to it
+  madeUp(m, byId) { return !!(m.reactions || {})[U.uid] || Object.values(byId).some((x) => x.kind === 'makeup' && x.reply_to === m.id); },
+
   jump(id) { const el = $('#m' + id); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('hl'); setTimeout(() => el.classList.remove('hl'), 1500); } },
 
   // ---------- sending ----------
   async insert(kind, body) {
     const tmp = { id: 'tmp' + Date.now(), _tmp: true, sender: U.uid, kind, body, reply_to: this.replyTo, reactions: {}, created_at: new Date().toISOString() };
     if (kind === 'text' || kind === 'miss') { this.msgs.push(tmp); this.render(true); }
-    const { error } = await U.sb.from('messages').insert({ kind, body, reply_to: this.replyTo });
+    const { data: row, error } = await U.sb.from('messages').insert({ kind, body, reply_to: this.replyTo }).select().single();
     this.setReply(null);
     if (error) { this.msgs = this.msgs.filter((m) => m !== tmp); this.render(); return U.toast(t('error') + ': ' + error.message); }
+    // swap the temporary bubble for the saved message (in case the live update is late or lost)
+    this.msgs = this.msgs.filter((m) => m !== tmp);
+    if (row && !this.msgs.some((m) => m.id === row.id)) this.msgs.push(row);
+    if (this.open) this.render(true);
     U.push(kind === 'miss' ? 'miss' : 'message');
   },
   sendText() {
@@ -161,9 +168,13 @@ const Chat = (window.Chat = {
     U.push('upset');
   },
   async makeUp(id) {
-    await U.sb.from('messages').update({ reactions: { ...((this.msgs.find((m) => m.id === id) || {}).reactions || {}), [U.uid]: '🤍' } }).eq('id', id);
+    if (this._makingUp) return; this._makingUp = true;
+    const m = this.msgs.find((x) => x.id === id); if (m) { m.reactions = { ...(m.reactions || {}), [U.uid]: '🤍' }; this.render(); }
+    try {
+    await U.sb.from('messages').update({ reactions: (m && m.reactions) || { [U.uid]: '🤍' } }).eq('id', id);
     await U.sb.from('messages').insert({ kind: 'makeup', body: t('makeUpDone'), reply_to: id });
     U.push('makeup'); U.burst('🤗'); U.haptic('beat');
+    } finally { this._makingUp = false; }
   },
   async sendMiss() {
     await U.sb.from('messages').insert({ kind: 'miss', body: tMe('missYou') });

@@ -26,7 +26,7 @@ Object.assign(Punch, {
     const hint = $('#pHint'); if (hint) hint.textContent = t('loading');
     const state = { ready: false };
     let raf;
-    U.onLeave(() => { cancelAnimationFrame(raf); ro.disconnect(); canvas.removeEventListener('pointerdown', onDown); r.dispose(); });
+    U.onLeave(() => { cancelAnimationFrame(raf); ro.disconnect(); canvas.removeEventListener('pointerdown', onDown); r.dispose(); r.forceContextLoss(); });
 
     // ---- springs on bones, rotating in world axes on top of the rest pose ----
     const springs = [];

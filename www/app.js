@@ -474,7 +474,7 @@ U.screens.profile = async (v) => {
     <div class="group">
       <label class="cell plain"><span>${t('yourName')}</span><input id="nm" value="${h(me.name)}"></label>
       <label class="cell plain"><span style="flex:none">${LANG === 'ar' ? 'اسم الدلع' : 'Pet name'}</span><input id="nk" value="${h(me.partner_nick || '')}" placeholder="${h(U.partner ? U.partner.name : '')}"></label>
-      <label class="cell plain"><span>${t('city')}</span><select id="ct">${CITIES.map((c, i) => `<option value="${i}" ${i === cityIdx ? 'selected' : ''}>${LANG === 'ar' ? c[0] : c[1]}</option>`).join('')}</select></label>
+      <label class="cell plain"><span>${t('city')}</span><select id="ct">${cityIdx < 0 ? `<option value="">${t('chooseCity')}</option>` : ''}${CITIES.map((c, i) => `<option value="${i}" ${i === cityIdx ? 'selected' : ''}>${LANG === 'ar' ? c[0] : c[1]}</option>`).join('')}</select></label>
       <label class="cell plain"><span>${t('iAm')}</span><select id="gd"><option value="m" ${me.gender !== 'f' ? 'selected' : ''}>${t('male')}</option><option value="f" ${me.gender === 'f' ? 'selected' : ''}>${t('female')}</option></select></label>
       <label class="cell plain"><span>${t('language')}</span><select id="lg"><option value="ar" ${LANG === 'ar' ? 'selected' : ''}>عربي</option><option value="en" ${LANG === 'en' ? 'selected' : ''}>English</option></select></label>
     </div>
@@ -498,7 +498,10 @@ U.screens.profile = async (v) => {
   $('#sv').onclick = async () => {
     const c = CITIES[$('#ct').value];
     const lang = $('#lg').value;
-    await U.sb.from('profiles').update({ name: $('#nm').value.trim() || me.name, partner_nick: $('#nk').value.trim() || null, city: c[1], lat: c[2], lon: c[3], lang, gender: $('#gd').value }).eq('id', U.uid);
+    const row = { name: $('#nm').value.trim() || me.name, partner_nick: $('#nk').value.trim() || null, lang, gender: $('#gd').value };
+    if (c) Object.assign(row, { city: c[1], lat: c[2], lon: c[3] });
+    const { error } = await U.sb.from('profiles').update(row).eq('id', U.uid);
+    if (error) return U.toast(t('error'));
     setLang(lang); await U.loadProfiles(); U.toast('✓'); U.go('profile');
   };
   $$('[data-m]', v).forEach((b) => (b.onclick = async () => { await U.sb.from('profiles').update({ mood: b.dataset.m }).eq('id', U.uid); await U.loadProfiles(); U.go('profile'); }));
