@@ -183,6 +183,28 @@ const Chat = (window.Chat = {
     U.push('makeup'); U.burst('🤗'); U.haptic('beat');
     } finally { this._makingUp = false; }
   },
+  // make up any time (not only as an answer to an upset message): pick a line or write one, the partner gets the hug
+  makeUpSheet() {
+    const sorry = U.me && U.me.gender === 'f' ? t('mkSorry_me_f') : t('mkSorry');
+    const lines = [t('mkRight'), sorry, t('mkDont'), t('mkLove')];
+    U.sheet(`<h3>${t('makeUpTitle')}</h3><div class="muted" style="margin-bottom:10px">${t('makeUpHelp')}</div>
+      <div class="menu">${lines.map((l, i) => `<button data-l="${i}">${h(l)}</button>`).join('')}</div>
+      <textarea id="mk" rows="2" placeholder="${t('makeUpOwn')}" style="margin-top:10px"></textarea>
+      <button class="btn" id="mks" style="margin-top:10px;background:var(--pink)">${I('hug', 20)} ${t('makeUpSend')}</button>`, (s, close) => {
+      $$('[data-l]', s).forEach((b) => (b.onclick = () => { $('#mk', s).value = lines[+b.dataset.l]; }));
+      $('#mks', s).onclick = async () => {
+        const body = $('#mk', s).value.trim() || lines[0];
+        $('#mks', s).disabled = true;
+        // answer the latest upset message from the partner if there is one still open
+        const { data: up } = await U.sb.from('messages').select('id, reactions').eq('kind', 'upset').neq('sender', U.uid).eq('deleted', false).order('created_at', { ascending: false }).limit(1);
+        const open = up && up[0] && !(up[0].reactions || {})[U.uid] ? up[0] : null;
+        if (open) await U.sb.from('messages').update({ reactions: { ...(open.reactions || {}), [U.uid]: '🤍' } }).eq('id', open.id);
+        const { error } = await U.sb.from('messages').insert({ kind: 'makeup', body, reply_to: open ? open.id : null });
+        if (error) { $('#mks', s).disabled = false; return U.toast(t('error')); }
+        close(); U.push('makeup'); U.burst('🤗'); U.haptic('beat'); U.toast(t('makeUpSent'));
+      };
+    });
+  },
   async sendMiss() {
     await U.sb.from('messages').insert({ kind: 'miss', body: tMe('missYou') });
     U.push('miss'); U.burst('❤️'); U.toast(t('missYouSent'));
