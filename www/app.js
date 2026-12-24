@@ -57,6 +57,7 @@ const U = (window.U = {
     const { data } = await this.sb.from('profiles').select('*');
     this.me = (data || []).find((p) => p.id === this.uid) || null;
     this.partner = (data || []).find((p) => p.id !== this.uid) || null;
+    try { if (this.me && this.partner) localStorage.setItem('us_names', JSON.stringify([this.me.name, this.partner.name])); } catch (e) {}
   },
 
   // ---------- login ----------

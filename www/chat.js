@@ -49,7 +49,8 @@ const Chat = (window.Chat = {
   hugFor(m) {
     const k = 'us_hug_' + m.id;
     try { if (localStorage.getItem(k)) return; localStorage.setItem(k, '1'); } catch (e) { if ((this._hugged = this._hugged || {})[k]) return; this._hugged[k] = 1; }
-    if (!(window.Hug && Hug.show(m))) { U.burst('🤗'); U.haptic('beat'); }
+    const go = () => { if (!(window.Hug && Hug.show(m))) { U.burst('🤗'); U.haptic('beat'); } };
+    if (window.__introP) window.__introP.then(go); else go();
   },
   async loadOlder() {
     if (this.oldestLoaded || this._loadingOld || !this.msgs.length) return;
