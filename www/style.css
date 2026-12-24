@@ -269,3 +269,17 @@ h3 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
 .card.guess input { flex: 1; min-width: 0; }
 .card.guess .word { font-size: 20px; color: var(--accent); }
 .card.guess .timer { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 30px; text-align: center; color: var(--orange); }
+
+/* ludo */
+.ludo-info { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 8px 0; font-size: 15px; }
+.ludo-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(0,0,0,.15); }
+.ludo-board svg { display: block; width: 100%; height: auto; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+.ludo-tok { transition: transform .12s linear; }
+.ludo-tok.can { cursor: pointer; }
+.ludo-tok .ring { animation: ludoPulse 1s infinite; transform-origin: center; }
+@keyframes ludoPulse { 50% { opacity: .2; } }
+.ludo-bar { display: flex; align-items: center; gap: 14px; margin: 12px 0; }
+.ludo-die { width: 64px; height: 64px; font-size: 44px; line-height: 1; border-radius: 14px; flex: none; display: grid; place-items: center; }
+.ludo-die.go { animation: ludoGo 1.2s infinite; }
+.ludo-die:disabled { opacity: .85; }
+@keyframes ludoGo { 50% { transform: scale(1.08) rotate(-6deg); } }
