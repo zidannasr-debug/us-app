@@ -17,6 +17,13 @@ const Chat = (window.Chat = {
     this.msgs = (data || []).reverse();
     this.oldestLoaded = (data || []).length < 80;
     this.render(true);
+    // a make-up that came while the app was closed: show the hug once
+    const mk = this.msgs.filter((m) => m.kind === 'makeup' && m.sender !== U.uid && !m.seen_at).pop();
+    if (mk) this.hugFor(mk);
+  },
+  hugFor(m) {
+    const k = 'us_hug_' + m.id; if (localStorage.getItem(k)) return; localStorage.setItem(k, '1');
+    if (!(window.Hug && Hug.show())) { U.burst('🤗'); U.haptic('beat'); }
   },
   async loadOlder() {
     if (this.oldestLoaded || this._loadingOld || !this.msgs.length) return;
@@ -35,7 +42,7 @@ const Chat = (window.Chat = {
     if (p.eventType === 'INSERT') {
       if (!this.msgs.some((m) => m.id === row.id)) this.msgs.push(row);
       this.msgs = this.msgs.filter((m) => !(m._tmp && m.sender === row.sender && m.body === row.body && m.kind === row.kind));
-      if (row.sender !== U.uid) { U.partnerTyping = false; if (this.open && !document.hidden) this.markSeen(); else U.beep(880, 120); if (row.kind === 'miss') { U.burst('❤️'); U.haptic('beat'); } if (row.kind === 'makeup') { U.burst('🤗'); U.haptic('beat'); } }
+      if (row.sender !== U.uid) { U.partnerTyping = false; if (this.open && !document.hidden) this.markSeen(); else U.beep(880, 120); if (row.kind === 'miss') { U.burst('❤️'); U.haptic('beat'); } if (row.kind === 'makeup') this.hugFor(row); }
     } else if (p.eventType === 'UPDATE') {
       const i = this.msgs.findIndex((m) => m.id === row.id); if (i >= 0) this.msgs[i] = row;
     }

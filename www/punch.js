@@ -18,6 +18,7 @@ const Punch = (window.Punch = {
     $('#pDone').onclick = () => this.finish();
     this.hits = 0;
     this.anger = 1;
+    this.loadVoices();
     const AVATARS = { m: 'models/naser.glb' };
     const av = AVATARS[(U.partner || {}).gender];
     if (av && this.startAvatar) this.startAvatar($('#pc'), av);
@@ -352,6 +353,29 @@ const Punch = (window.Punch = {
     const tex = new THREE.CanvasTexture(c); return tex;
   },
 
+  // the partner's own recorded 'ouch' sounds, decoded once per visit
+  async loadVoices() {
+    this.voices = [];
+    if (!U.partner || typeof ouchList !== 'function') return;
+    try {
+      const ac = U._ac || (U._ac = new (window.AudioContext || window.webkitAudioContext)());
+      for (const p of await ouchList(U.partner.id)) {
+        const url = await U.mediaUrl(p); if (!url) continue;
+        const buf = await (await fetch(url)).arrayBuffer();
+        this.voices.push(await new Promise((ok, no) => ac.decodeAudioData(buf, ok, no)));
+      }
+    } catch (e) { console.warn('voices', e); }
+  },
+  playVoice() {
+    const ac = U._ac, v = this.voices; if (!ac || !v || !v.length) return false;
+    if (this._voiceUntil && ac.currentTime < this._voiceUntil) return true; // don't talk over himself
+    const s = ac.createBufferSource(); s.buffer = v[Math.floor(Math.random() * v.length)];
+    s.playbackRate.value = 0.95 + Math.random() * 0.12;
+    const g = ac.createGain(); g.gain.value = 1; s.connect(g); g.connect(ac.destination); s.start();
+    this._voiceUntil = ac.currentTime + s.buffer.duration * 0.8;
+    return true;
+  },
+
   // cartoon sounds made on the fly (no files)
   sound(onHead, combo) {
     try {
@@ -376,7 +400,8 @@ const Punch = (window.Punch = {
         s.connect(sg); sg.connect(ac.destination); s.start(t0); s.stop(t0 + 0.36);
       }
       // a short "ouch" now and then
-      if ('speechSynthesis' in window && Math.random() < (onHead ? 0.4 : 0.15)) {
+      if (this.voices && this.voices.length) { if (Math.random() < (onHead ? 0.75 : 0.5)) this.playVoice(); }
+      else if ('speechSynthesis' in window && Math.random() < (onHead ? 0.4 : 0.15)) {
         const female = U.partner && U.partner.gender === 'f';
         const said = LANG === 'ar' ? ['آه', 'آي', 'آخ', 'يا لهوي'][Math.floor(Math.random() * 4)] : ['ouch', 'ow', 'oof', 'hey'][Math.floor(Math.random() * 4)];
         const u = new SpeechSynthesisUtterance(said); u.lang = LANG === 'ar' ? 'ar-EG' : 'en-US'; u.rate = 1.3; u.pitch = female ? 1.8 : 1.2; u.volume = 0.9;

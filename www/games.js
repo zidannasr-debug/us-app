@@ -7,22 +7,22 @@ const Games = (window.Games = {
     return s;
   },
   scoreHtml(s) { return `<div class="card score"><div><div class="muted">${t('you')}</div><b style="color:var(--blue)">${s.me}</b></div><div><div class="muted">${t('draw')}</div><b>${s.draw}</b></div><div><div class="muted">${h(U.partnerName())}</div><b style="color:var(--pink)">${s.them}</b></div></div>`; },
-  record(game, winner) { return U.sb.from('scores').insert({ game, winner }); },
+  record(game, winner) { return U.sb.from('scores').insert({ game, winner }).then((r) => r); }, // .then() makes the query actually run
   invite(game) { U.send('game:invite', { game }); if (!U.online) U.push('game'); U.toast('✓'); },
 });
 
 U.on('game:invite', (p) => {
   if (U.tab === p.game) return;
-  const names = { xo: t('xo'), rps: t('rps') };
+  const names = { xo: t('xo'), rps: t('rps'), draw: t('drawTogether') };
   U.toast(`${U.partnerName()} · ${names[p.game] || ''}`, 6000);
   const el = $('#toast'); if (el) el.onclick = () => U.go(p.game);
 });
 
 // ================= HUB =================
 U.screens.games = (v) => {
-  const g = [['xo', 'grid', 'orange', t('xo')], ['rps', 'scissors', 'pink', t('rps')], ['daily', 'bubbleQ', 'teal', t('daily')], ['quiz', 'brain', 'purple', t('quiz')]];
+  const g = [['draw', 'brush', 'pink', t('drawTogether')], ['xo', 'grid', 'orange', t('xo')], ['rps', 'scissors', 'red', t('rps')], ['daily', 'bubbleQ', 'teal', t('daily')], ['quiz', 'brain', 'purple', t('quiz')]];
   v.innerHTML = `${U.title(t('games'), 'more')}<div class="group">${g.map(([k, ic, col, l]) => `<button class="cell" data-k="${k}"><span class="sq" style="background:var(--${col})">${I(ic)}</span><span class="grow">${l}</span>${I('chevron', 18, 'chev')}</button>`).join('')}</div>
-    <div class="foot">${LANG === 'ar' ? 'ألعاب تانية جاية قريب: أونو، شطرنج، رسم مع بعض، وأكتر.' : 'More coming soon: UNO, chess, drawing together and more.'}</div>`;
+    <div class="foot">${LANG === 'ar' ? 'ألعاب تانية جاية قريب: أونو، شطرنج، وأكتر.' : 'More coming soon: UNO, chess and more.'}</div>`;
   $$('.cell', v).forEach((b) => (b.onclick = () => U.go(b.dataset.k)));
 };
 

@@ -49,6 +49,7 @@ const U = (window.U = {
     }
     if (window.Calls) Calls.init();
     if (window.Chat) Chat.init();
+    if (window.Draw) Draw.init();
   },
 
   async loadProfiles() {
@@ -485,6 +486,7 @@ U.screens.profile = async (v) => {
     <div class="group">
       <button class="cell" id="nt">${sq('bell', 'red')}<span class="grow">${t('notifications')}</span><span class="val">${push ? '✓' : t('enableNotif')}</span></button>
       <button class="cell" id="pin">${sq('lock', 'blue')}<span class="grow">${t('lock')}</span><span class="val">${localStorage.getItem('us_pin') ? '✓' : ''}</span></button>
+      <button class="cell" id="ouch">${sq('mic', 'orange')}<span class="grow">${tMe('ouchVoice')}</span>${I('chevron', 18, 'chev')}</button>
       <button class="cell" id="wp">${sq('wall', 'indigo')}<span class="grow">${t('wallpaper')}</span>${I('chevron', 18, 'chev')}</button>
       ${localStorage.getItem('us_wall') ? `<button class="cell" id="wpx">${sq('x', 'orange')}<span class="grow">${t('removeWallpaper')}</span></button>` : ''}
     </div>
@@ -517,6 +519,48 @@ U.screens.profile = async (v) => {
       $('#ok', s).onclick = async () => { const p = $('#pn', s).value; if (!/^\d{4}$/.test(p)) return; localStorage.setItem('us_pin', await sha(p)); close(); U.go('profile'); };
     });
   };
+  $('#ouch').onclick = () => ouchSheet();
   $('#nt').onclick = async () => { if (await U.enablePush()) U.go('profile'); };
   $('#lo').onclick = async () => { await U.sb.auth.signOut(); localStorage.removeItem('us_pin'); location.reload(); };
 };
+
+// ---------- my "ouch" voices (played on my 3D figure when it is hit) ----------
+async function ouchList(uid) {
+  const { data } = await U.sb.from('settings').select('value').eq('key', 'ouch:' + uid).maybeSingle();
+  try { return JSON.parse((data && data.value) || '[]'); } catch (e) { return []; }
+}
+function ouchSheet() {
+  U.sheet(`<h3>${tMe('ouchVoice')}</h3><div class="muted" style="margin-bottom:12px">${tMe('ouchHelp')}</div><div id="ol" class="group"></div>
+    <button class="btn" id="orec" style="margin-top:12px">${I('mic', 20)} ${t('ouchRec')}</button>`, (s) => {
+    let list = [], rec = null, stopT;
+    const save = () => U.setSetting('ouch:' + U.uid, JSON.stringify(list));
+    const draw = () => {
+      $('#ol', s).classList.toggle('hidden', !list.length);
+      $('#ol', s).innerHTML = list.map((p, i) => `<div class="cell plain" style="display:flex;align-items:center;gap:12px"><button class="link" data-p="${i}">${I('play', 22)}</button><span class="grow">${t('ouchOne')} ${i + 1}</span><button class="muted" data-d="${i}">${I('trash', 20)}</button></div>`).join('');
+      $$('[data-p]', s).forEach((b) => (b.onclick = async () => { const a = new Audio(await U.mediaUrl(list[+b.dataset.p])); a.play().catch(() => {}); }));
+      $$('[data-d]', s).forEach((b) => (b.onclick = async () => { const [p] = list.splice(+b.dataset.d, 1); draw(); await save(); U.sb.storage.from('media').remove([p]); }));
+      const btn = $('#orec', s); btn.disabled = !rec && list.length >= 6;
+      btn.innerHTML = rec ? `${I('stop', 20)} ${t('ouchStop')}` : list.length >= 6 ? t('ouchMax') : `${I('mic', 20)} ${t('ouchRec')}`;
+      btn.classList.toggle('rec', !!rec);
+    };
+    const stop = () => { clearTimeout(stopT); if (rec) { rec.stop(); rec = null; draw(); } };
+    $('#orec', s).onclick = async () => {
+      if (rec) return stop();
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mime = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm';
+        const r = new MediaRecorder(stream, { mimeType: mime }); const chunks = [];
+        r.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+        r.onstop = async () => {
+          stream.getTracks().forEach((tr) => tr.stop());
+          if (!chunks.length) return;
+          try { const p = await U.upload(new Blob(chunks, { type: mime }), 'voices', mime.includes('mp4') ? 'm4a' : 'webm'); list.push(p); await save(); draw(); }
+          catch (e) { U.toast(t('error')); }
+        };
+        r.start(); rec = r; draw();
+        stopT = setTimeout(stop, 2500); // short sounds only
+      } catch (e) { U.toast(t('error')); }
+    };
+    ouchList(U.uid).then((l) => { list = l; draw(); });
+  });
+}
