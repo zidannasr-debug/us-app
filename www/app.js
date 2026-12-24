@@ -51,8 +51,20 @@ const U = (window.U = {
     if (window.Chat) Chat.init();
     if (window.Draw) Draw.init();
     if (window.Walkie) Walkie.init();
+    this.seedMemories();
   },
 
+  // memories waiting in the private database (settings 'seed:memories'): added once by the first phone that signs in
+  async seedMemories() {
+    try {
+      const { data } = await this.sb.from('settings').select('*').eq('key', 'seed:memories').maybeSingle();
+      if (!data) return;
+      await this.sb.from('settings').delete().eq('key', 'seed:memories');
+      const list = JSON.parse(data.value || '[]');
+      const { error } = list.length ? await this.sb.from('memories').insert(list.map((m) => ({ title: m.title, note: m.note, day: m.day }))) : {};
+      if (error) await this.setSetting('seed:memories', data.value);
+    } catch (e) {}
+  },
   async loadProfiles() {
     const { data } = await this.sb.from('profiles').select('*');
     this.me = (data || []).find((p) => p.id === this.uid) || null;
