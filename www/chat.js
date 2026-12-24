@@ -127,11 +127,13 @@ const Chat = (window.Chat = {
     const byId = {}; this.msgs.forEach((m) => (byId[m.id] = m));
     let lastDay = '', html = '';
     const lastMine = [...this.msgs].reverse().find((m) => m.sender === U.uid);
-    for (const m of this.msgs) {
+    // iMessage-style groups: a tail on the last bubble of a run, a little gap when the sender changes
+    const same = (x, y) => x && y && x.sender === y.sender && new Date(x.created_at).toDateString() === new Date(y.created_at).toDateString() && Math.abs(new Date(y.created_at) - new Date(x.created_at)) < 120000;
+    this.msgs.forEach((m, i) => {
       const day = new Date(m.created_at).toDateString();
       if (day !== lastDay) { html += `<div class="daysep">${U.fmtDate(m.created_at)}</div>`; lastDay = day; }
-      html += this.msgHtml(m, byId, m === lastMine);
-    }
+      html += this.msgHtml(m, byId, m === lastMine, !same(m, this.msgs[i + 1]), i > 0 && !same(this.msgs[i - 1], m));
+    });
     box.innerHTML = html;
     U.fillMedia(box);
     $$('.msg', box).forEach((el) => (el.onclick = (e) => { if (e.target.tagName !== 'AUDIO') this.menu(+el.dataset.id); }));
@@ -150,10 +152,10 @@ const Chat = (window.Chat = {
     return { image: '📷 ' + t('photo'), voice: '🎤 ' + t('voice'), miss: '❤️', upset: '😤', makeup: '🤗' }[m.kind] || (m.body || '').slice(0, 80);
   },
 
-  msgHtml(m, byId, isLastMine) {
+  msgHtml(m, byId, isLastMine, tail, gs) {
     const mine = m.sender === U.uid;
     const reacts = Object.values(m.reactions || {});
-    const cls = ['msg', mine ? 'me' : 'them', ['miss', 'upset', 'makeup'].includes(m.kind) ? 'miss' : '', m.kind === 'image' && !m.deleted ? 'media' : '', m.deleted ? 'del' : '', reacts.length ? 'has-react' : ''].join(' ');
+    const cls = ['msg', mine ? 'me' : 'them', tail ? 'tail' : '', gs ? 'gs' : '', ['miss', 'upset', 'makeup'].includes(m.kind) ? 'miss' : '', m.kind === 'image' && !m.deleted ? 'media' : '', m.deleted ? 'del' : '', reacts.length ? 'has-react' : ''].join(' ');
     let body;
     if (m.deleted) body = t('deleted');
     else if (m.kind === 'image') body = m._tmp ? `<div class="muted">${t('loading')}</div>` : `<img class="ph" data-media="${h(m.body)}" alt="">`;

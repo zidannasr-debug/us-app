@@ -14,7 +14,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # quick check on every push: every script parses, every file the page loads exists,
+  # and whether the Apple keys are in place yet (the iPhone build waits for them)
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.keys.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Scripts parse
+        run: for f in www/*.js; do node --check "$f" || exit 1; done
+      - name: Files the page loads exist
+        run: |
+          grep -o 'src="[^"]*"\|href="[^"]*"' www/index.html | sed 's/.*="\([^"?#]*\).*/\1/' | grep -v '^http\|^data:\|^#\|^$' | while read f; do [ -e "www/$f" ] || { echo "missing: $f"; exit 1; }; done
+      - id: keys
+        env:
+          K: ${{ secrets.ASC_KEY_ID }}
+          T: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$K" ] && [ -n "$T" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::Apple keys not added yet, skipping the iPhone build"; fi
+
   build:
+    needs: check
+    if: needs.check.outputs.ready == 'true'
     runs-on: macos-15
     timeout-minutes: 45
     env:

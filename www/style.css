@@ -807,3 +807,21 @@ body.pm-flash::after { content: ''; position: fixed; inset: 0; background: #fff;
 .pt-lid { transform-box: fill-box; transform-origin: 0% 100%; }
 .pt-mirror .pt-shine { animation: pulse 3s infinite; }
 .pt-blocks { transform-origin: 292px 0; }
+
+/* ===== chat: iMessage blue and grey, same on every theme ===== */
+:root { --imMe: #007aff; --imThem: #e9e9eb; --imThemText: #000; }
+:root.th-dark { --imMe: #0a84ff; --imThem: #262629; --imThemText: #fff; }
+.msg.me { background: var(--imMe); color: #fff; }
+.msg.them { background: var(--imThem); color: var(--imThemText); }
+.msg.me .quote { background: rgba(255,255,255,.2); }
+.msg.gs { margin-top: 10px; }
+.msg.tail:not(.media):not(.miss):not(.del)::before { content: ''; position: absolute; bottom: 0; width: 17px; height: 21px; background: no-repeat center / 100% 100%; pointer-events: none; }
+.msg.me.tail:not(.media):not(.miss):not(.del)::before { inset-inline-end: -6px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 21'%3E%3Cpath d='M0 0 V14 C0 18 3 21 9 21 C13 21 16 20 17 19 C12 19 7 15 7 0 Z' fill='%23007aff'/%3E%3C/svg%3E"); }
+.th-dark .msg.me.tail:not(.media):not(.miss):not(.del)::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 21'%3E%3Cpath d='M0 0 V14 C0 18 3 21 9 21 C13 21 16 20 17 19 C12 19 7 15 7 0 Z' fill='%230a84ff'/%3E%3C/svg%3E"); }
+.msg.them.tail:not(.media):not(.miss):not(.del)::before { inset-inline-start: -6px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 21'%3E%3Cpath d='M0 0 V14 C0 18 3 21 9 21 C13 21 16 20 17 19 C12 19 7 15 7 0 Z' fill='%23e9e9eb'/%3E%3C/svg%3E"); transform: scaleX(-1); }
+.th-dark .msg.them.tail:not(.media):not(.miss):not(.del)::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 21'%3E%3Cpath d='M0 0 V14 C0 18 3 21 9 21 C13 21 16 20 17 19 C12 19 7 15 7 0 Z' fill='%23262629'/%3E%3C/svg%3E"); }
+[dir=rtl] .msg.me.tail:not(.media):not(.miss):not(.del)::before { transform: scaleX(-1); }
+[dir=rtl] .msg.them.tail:not(.media):not(.miss):not(.del)::before { transform: none; }
+.msg.me .meta { color: rgba(255,255,255,.85); opacity: 1; }
+.msg.them .meta { opacity: .55; }
+.msg .tx { unicode-bidi: plaintext; text-align: start; display: block; }
