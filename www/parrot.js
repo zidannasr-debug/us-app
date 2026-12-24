@@ -74,7 +74,7 @@ const Parrot = (window.Parrot = {
   realList() { return this.REAL.filter((f) => !this.real.hide.includes(f)); },
   playReal(f) {
     if (this._ra) { try { this._ra.pause(); } catch (e) {} }
-    const a = (this._ra = new Audio('koko/' + f + '.m4a')); a.playsInline = true;
+    const a = (this._ra = new Audio('koko/' + f + '.mp3')); a.playsInline = true;
     return new Promise((res) => { a.onended = a.onerror = res; a.play().catch(res); setTimeout(res, 6000); });
   },
   // say a word: in the recorded voice of whoever taught it, pitched up like a parrot, or with the phone's voice
