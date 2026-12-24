@@ -4,6 +4,10 @@ name: Sideload build
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac to build on (macos-15-intel usually has room; macos-15 is faster but often busy)
+        default: macos-15-intel
 
 concurrency:
   group: sideload
@@ -11,7 +15,7 @@ concurrency:
 
 jobs:
   ipa:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
