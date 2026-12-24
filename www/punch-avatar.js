@@ -31,7 +31,7 @@ Object.assign(Punch, {
     // ---- springs on bones, rotating in world axes on top of the rest pose ----
     const springs = [];
     const tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpE = new THREE.Euler();
-    const spring = (bone, k = 60, d = 7, limit = 0.7) => { const s = { bone, base: bone.quaternion.clone(), x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, k, d, limit }; springs.push(s); return s; };
+    const spring = (bone, k = 60, d = 7, limit = 0.7) => { const s = { bone, base: bone.quaternion.clone(), x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, k, d, limit, bx: 0, bz: 0 }; springs.push(s); return s; };
     const applySpring = (s) => {
       const parent = s.bone.parent; parent.updateWorldMatrix(true, false);
       parent.getWorldQuaternion(tmpQ);
@@ -58,6 +58,70 @@ Object.assign(Punch, {
     const expr = {}; // name -> current weight, decays to 0
     const pose = (o) => Object.entries(o).forEach(([k, v]) => (expr[k] = Math.max(expr[k] || 0, v)));
 
+    // ---- pain poses (hands to the face, holding the belly, knees giving way) ----
+    const posed = {}; // bone name -> rest quaternion
+    const poses = {}; // pose -> { q: {bone: quat}, drop }
+    const react = {}; // pose -> { w, hold }
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const wp = (b) => { const v = new THREE.Vector3(); b.getWorldPosition(v); return v; };
+    const ik = (side, target) => { // two-bone arm IK in the rest pose; side 1 = avatar's left (+x)
+      const B = bones, n = side > 0 ? 'Left' : 'Right';
+      const up = B[n + 'Arm'], fo = B[n + 'ForeArm'], ha = B[n + 'Hand'];
+      const S = wp(up), E = wp(fo), H = wp(ha), a = S.distanceTo(E), b = E.distanceTo(H);
+      const dv = target.clone().sub(S); const d = Math.min(dv.length(), a + b - 0.002); const dir = dv.normalize();
+      const pole = V(side * 0.35, -0.3, -0.05);
+      const pp = pole.clone().sub(dir.clone().multiplyScalar(pole.dot(dir))).normalize();
+      const cosA = THREE.MathUtils.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1), sinA = Math.sqrt(1 - cosA * cosA);
+      const elbow = S.clone().add(dir.clone().multiplyScalar(a * cosA)).add(pp.multiplyScalar(a * sinA));
+      aim(up, fo, elbow.clone().sub(S));
+      aim(fo, ha, S.clone().add(dir.clone().multiplyScalar(d)).sub(elbow));
+    };
+    const legBend = (amt) => ['Left', 'Right'].forEach((n) => {
+      const ul = bones[n + 'UpLeg'], lg = bones[n + 'Leg'], ft = bones[n + 'Foot'], toe = bones[n + 'ToeBase'];
+      if (!ul || !lg || !ft) return;
+      const footDir = toe ? wp(toe).sub(wp(ft)) : null;
+      aim(ul, lg, V(n === 'Left' ? 0.03 : -0.03, -1, amt)); aim(lg, ft, V(0, -1, -amt * 1.1));
+      if (footDir) aim(ft, toe, footDir);
+    });
+    const buildPoses = () => {
+      const names = ['LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot'].filter((n) => bones[n]);
+      names.forEach((n) => (posed[n] = bones[n].quaternion.clone()));
+      const reset = () => { names.forEach((n) => bones[n].quaternion.copy(posed[n])); avatar.updateMatrixWorld(true); };
+      const snap = () => { const q = {}; names.forEach((n) => { if (!bones[n].quaternion.equals(posed[n])) q[n] = bones[n].quaternion.clone(); }); return q; };
+      avatar.updateMatrixWorld(true);
+      const H = wp(bones.Head), C = wp(bones.Spine1 || bones.Spine), legLen = wp(bones.LeftUpLeg).distanceTo(wp(bones.LeftFoot));
+      const make = (name, fn, knee = 0) => { reset(); fn(); if (knee) legBend(knee); poses[name] = { q: snap(), drop: knee ? legLen * (1 - Math.cos(Math.atan(knee))) : 0 }; react[name] = { w: 0, hold: 0 }; };
+      make('cheekL', () => { ik(1, H.clone().add(V(0.1, 0.0, 0.07))); ik(-1, C.clone().add(V(-0.13, -0.02, 0.2))); }, 0.12);
+      make('cheekR', () => { ik(-1, H.clone().add(V(-0.1, 0.0, 0.07))); ik(1, C.clone().add(V(0.13, -0.02, 0.2))); }, 0.12);
+      make('face', () => { ik(1, H.clone().add(V(0.1, 0.03, 0.14))); ik(-1, H.clone().add(V(-0.1, 0.03, 0.14))); }, 0.18);
+      make('belly', () => { ik(1, C.clone().add(V(0.13, -0.24, 0.16))); ik(-1, C.clone().add(V(-0.12, -0.2, 0.17))); }, 0.42);
+      make('dizzy', () => { ik(-1, H.clone().add(V(-0.07, 0.12, 0.02))); }, 0.22);
+      reset();
+      hipsRest = bones.Hips.position.clone();
+    };
+    let hipsRest = null, knock = 0, knockV = 0;
+    const hurt = (name, hold) => { Object.keys(react).forEach((k) => { if (k !== name) react[k].hold = Math.min(react[k].hold, 0.05); }); react[name].hold = hold; };
+    const tmpV = new THREE.Vector3();
+    const applyPoses = (dt) => {
+      let drop = 0, bend = 0;
+      Object.entries(react).forEach(([k, r]) => {
+        r.hold -= dt; const tgt = r.hold > 0 ? 1 : 0;
+        r.w += (tgt - r.w) * Math.min(1, dt * (tgt ? 14 : 3.2));
+        drop += poses[k].drop * r.w; if (k === 'belly') bend += r.w;
+      });
+      Object.keys(posed).forEach((n) => {
+        const q = bones[n].quaternion.copy(posed[n]);
+        Object.entries(react).forEach(([k, r]) => { const pq = poses[k].q[n]; if (pq && r.w > 0.001) q.slerp(pq, r.w); });
+      });
+      // knees give way: lower the hips (world units -> hips' parent space)
+      const par = bones.Hips.parent; par.updateWorldMatrix(true, false);
+      const sc = par.getWorldScale(tmpV).y || 1;
+      knockV += (-40 * knock - 7 * knockV) * dt; knock += knockV * dt;
+      bones.Hips.position.copy(hipsRest); bones.Hips.position.y -= drop / sc;
+      avatar.position.z = knock;
+      spineS.bx = -0.38 * bend; chestS.bx = -0.3 * bend; neckS.bx = 0.2 * bend; hipsS.bx = -0.12 * bend;
+    };
+
     let bones = {}, spineS, chestS, neckS, headS, hipsS, avatar, headMats = [], proxies = [];
     new THREE.GLTFLoader().load(url, (g) => {
       avatar = g.scene; scene.add(avatar);
@@ -79,9 +143,10 @@ Object.assign(Punch, {
       neckS = spring(L.Neck, 70, 6, 0.6); headS = spring(L.Head, 80, 6, 0.8);
       // invisible hit volumes on the head and the chest
       const inv = new THREE.MeshBasicMaterial({ visible: false });
-      const hp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), inv); hp.position.y = 0.09; hp.userData.part = 'head'; L.Head.add(hp);
-      const cp = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.17, 0.5, 16), inv); cp.position.y = 0.05; cp.userData.part = 'body'; (L.Spine1 || L.Spine).add(cp);
+      const hp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), inv); hp.position.y = 0.09; hp.userData.part = 'head'; L.Head.add(hp);
+      const cp = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.17, 0.42, 16), inv); cp.position.y = -0.02; cp.userData.part = 'body'; (L.Spine1 || L.Spine).add(cp);
       proxies = [hp, cp];
+      buildPoses();
       state.ready = true;
       if (hint) hint.textContent = t('punchHint');
     }, (e) => { if (hint && e.total) hint.textContent = `${t('loading')} ${Math.round((e.loaded / e.total) * 100)}%`; }, () => { if (hint) hint.textContent = t('error'); });
@@ -113,7 +178,7 @@ Object.assign(Punch, {
       const rect = canvas.getBoundingClientRect();
       m.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       ray.setFromCamera(m, cam);
-      const hit = ray.intersectObjects(proxies, false)[0];
+      const hit = ray.intersectObject(proxies[0], false)[0] || ray.intersectObject(proxies[1], false)[0];
       if (!hit) return;
       const now = performance.now();
       combo = now - lastHit < 700 ? combo + 1 : 1; lastHit = now;
@@ -125,12 +190,15 @@ Object.assign(Punch, {
         neckS.vx -= 4 * p; neckS.vz -= side * 3 * p; chestS.vx -= 1.5 * p;
         pose({ eyeSquintLeft: 1, eyeSquintRight: 1, browDownLeft: 0.9, browDownRight: 0.9, noseSneerLeft: 0.7, noseSneerRight: 0.7, jawOpen: 0.25 + Math.random() * 0.3, mouthFrownLeft: 0.6, mouthFrownRight: 0.6 });
         if (Math.random() < 0.5) pose(side > 0 ? { jawLeft: 0.5, mouthLeft: 0.5 } : { jawRight: 0.5, mouthRight: 0.5 });
+        hurt(Math.abs(side) < 0.35 ? 'face' : side > 0 ? 'cheekL' : 'cheekR', 0.9 + Math.min(combo, 4) * 0.15);
+        knockV -= 0.5 * p;
       } else {
+        hurt('belly', 1.1 + Math.min(combo, 4) * 0.15); knockV -= 0.7 * p;
         chestS.vx -= 2.6 * p; spineS.vx -= 1.4 * p; hipsS.vx -= 0.6 * p; chestS.vz -= side * 1.5 * p; headS.vx += 2.2 * p; neckS.vx += 1 * p;
         pose({ cheekPuff: 0.8, eyeWideLeft: 0.6, eyeWideRight: 0.6, mouthFunnel: 0.5, browInnerUp: 0.7, jawOpen: 0.2 });
       }
       flash = Math.min(1, flash + 0.5);
-      if (combo >= 4) { dizzy = 3; stars.visible = true; }
+      if (combo >= 4) { dizzy = 3; stars.visible = true; setTimeout(() => { if (performance.now() - lastHit > 600) hurt('dizzy', 2.2); }, 700); }
       spawn(hit.point, onHead || combo >= 3);
       this.hits++; this.anger = Math.max(0, this.anger - 0.045);
       this.sound(onHead, combo);
@@ -147,13 +215,14 @@ Object.assign(Punch, {
       const dt = Math.min(0.033, (ts - last) / 1000); last = ts;
       if (state.ready) {
         springs.forEach((s) => {
-          s.vx += (-s.k * s.x - s.d * s.vx) * dt; s.vz += (-s.k * s.z - s.d * s.vz) * dt; s.vy += (-s.k * s.y - s.d * s.vy) * dt;
+          s.vx += (-s.k * (s.x - s.bx) - s.d * s.vx) * dt; s.vz += (-s.k * (s.z - s.bz) - s.d * s.vz) * dt; s.vy += (-s.k * s.y - s.d * s.vy) * dt;
           s.x = THREE.MathUtils.clamp(s.x + s.vx * dt, -s.limit, s.limit); s.z = THREE.MathUtils.clamp(s.z + s.vz * dt, -s.limit, s.limit); s.y = THREE.MathUtils.clamp(s.y + s.vy * dt, -s.limit, s.limit);
         });
         // breathing and a little sway while dizzy
         const breathe = Math.sin(ts / 900) * 0.015;
         chestS.x += (breathe - chestS.x) * 0.02;
         if (dizzy > 0) { dizzy -= dt; headS.z += Math.sin(ts / 260) * 0.004; headS.y += Math.cos(ts / 260) * 0.004; }
+        applyPoses(dt);
         springs.forEach(applySpring);
         // expressions decay; blink now and then; eyes roll while dizzy
         Object.keys(expr).forEach((k) => { expr[k] = Math.max(0, expr[k] - dt * 1.6); setMorph(k, expr[k]); });
@@ -182,7 +251,7 @@ Object.assign(Punch, {
       r.render(scene, cam);
     };
     raf = requestAnimationFrame(loop);
-    Punch._dbg = { cam, scene, r, bones, state };
+    Punch._dbg = { cam, scene, r, bones, state, react, hurt };
     this.ui();
   },
 });
