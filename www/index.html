@@ -19,36 +19,38 @@
 <div id="intro" aria-hidden="true">
 <style>
 #intro { position: fixed; inset: 0; z-index: 99999; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #000; transition: opacity .5s ease, transform .5s ease; overflow: hidden; }
-#intro.out { opacity: 0; transform: scale(1.08); pointer-events: none; }
-#intro i { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #fff; opacity: 0; animation: inTw 2.4s ease-in-out infinite; }
-#intro svg { width: min(86vw, 380px); overflow: visible; }
-#intro .arc { fill: none; stroke: rgba(255,255,255,.55); stroke-width: 6.5; stroke-linecap: round; stroke-dasharray: 10 10; opacity: 0; animation: inFade .5s ease-out .05s forwards; }
-#intro .halo { fill: rgba(255,255,255,.18); }
-#intro .core { fill: #fff; }
+#intro.out { opacity: 0; transform: scale(1.06); pointer-events: none; }
+#intro .mapw { position: relative; width: min(100vw, 560px); aspect-ratio: 1200 / 784; }
+#intro .mapw img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transform: scale(1.06); animation: inMap 1s ease-out forwards; -webkit-mask: radial-gradient(75% 70% at 55% 45%, #000 55%, transparent 100%); mask: radial-gradient(75% 70% at 55% 45%, #000 55%, transparent 100%); }
+#intro .mapw.dim img { transition: opacity .8s; opacity: .45; }
+#intro svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+#intro .city { opacity: 0; animation: inFade .5s ease-out .5s forwards; }
+#intro .city .ring { fill: none; stroke: #ff6b81; stroke-width: 3; transform-box: fill-box; transform-origin: center; animation: inRing 1.6s ease-out .6s infinite; }
+#intro .city .core { fill: #fff; }
+#intro .city .gl { fill: url(#cGlow); }
+#intro .city text { fill: #d6dae2; font: 600 40px -apple-system, "SF Arabic", system-ui, sans-serif; text-anchor: middle; }
+#intro .beam { fill: none; stroke: url(#bGrad); stroke-width: 5; stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(255,90,120,.9)); }
+#intro .head { fill: #fff; filter: drop-shadow(0 0 10px #ff6b81) drop-shadow(0 0 4px #fff); opacity: 0; }
 #intro .flash { fill: #fff; opacity: 0; transform-box: fill-box; transform-origin: center; }
 #intro .flash.go { animation: inFlash .6s ease-out forwards; }
 #intro .hrt { transform-box: fill-box; transform-origin: 50% 55%; transform: scale(0); }
+#intro .hrt.go { animation: inPop .5s cubic-bezier(.2,1.6,.4,1) forwards, inBeat .9s ease-in-out .55s 2; }
 #intro .glow { fill: url(#hGlow); opacity: 0; transform-box: fill-box; transform-origin: center; }
 #intro .glow.go { animation: inGlow .9s ease-in-out .55s 2; opacity: .55; }
-#intro .hrt.go { animation: inPop .5s cubic-bezier(.2,1.6,.4,1) forwards, inBeat .9s ease-in-out .55s 2; }
-@keyframes inGlow { 0%, 100% { opacity: .45; transform: scale(1); } 15% { opacity: .95; transform: scale(1.25); } 45% { opacity: .8; transform: scale(1.15); } }
-#intro .burst { position: absolute; left: 50%; top: 40%; width: 10px; height: 10px; }
-#intro .burst b { position: absolute; font-size: 18px; opacity: 0; }
-#intro .burst.go b { animation: inBurst 1s ease-out forwards; }
-#intro .nm { margin-top: 4px; color: #fff; font: 700 30px/1.2 -apple-system, "SF Arabic", system-ui, sans-serif; letter-spacing: .5px; opacity: 0; transform: translateY(10px); text-shadow: 0 2px 14px rgba(0,0,0,.25); }
+#intro .nm { margin-top: 30px; color: #fff; font: 700 30px/1.2 -apple-system, "SF Arabic", system-ui, sans-serif; letter-spacing: .5px; opacity: 0; transform: translateY(10px); text-shadow: 0 2px 14px rgba(0,0,0,.25); }
 #intro .nm.go { animation: inUp .6s ease-out .25s forwards; }
 #intro .nm span { color: #ff3b4f; }
+@keyframes inMap { to { opacity: 1; transform: none; } }
 @keyframes inFade { to { opacity: 1; } }
+@keyframes inRing { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(2.6); opacity: 0; } }
 @keyframes inFlash { 0% { opacity: .9; transform: scale(.5); } 100% { opacity: 0; transform: scale(3.2); } }
 @keyframes inPop { to { transform: scale(1); } }
 @keyframes inBeat { 0%, 100% { transform: scale(1); } 12% { transform: scale(1.16); } 24% { transform: scale(.97); } 36% { transform: scale(1.1); } 55% { transform: scale(1); } }
-@keyframes inTw { 50% { opacity: .9; } }
+@keyframes inGlow { 0%, 100% { opacity: .45; transform: scale(1); } 15% { opacity: .95; transform: scale(1.25); } 45% { opacity: .8; transform: scale(1.15); } }
 @keyframes inUp { to { opacity: 1; transform: none; } }
-@keyframes inBurst { 0% { opacity: 0; transform: translate(0,0) scale(.4); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(1); } }
 </style>
-<svg viewBox="0 0 300 240"><path class="arc" d="M60 204 C96 66 204 66 240 204"/>
-<circle class="flash" id="inF" cx="150" cy="100" r="16"/>
-<defs>
+<div class="mapw" id="inMw"><img src="icons/intro-map.jpg" alt="">
+<svg viewBox="0 0 1200 784"><defs>
 <path id="hP" d="M50 88 C20 66 2 48 2 28 C2 12 14 2 28 2 C38 2 46 8 50 16 C54 8 62 2 72 2 C86 2 98 12 98 28 C98 48 80 66 50 88 Z"/>
 <radialGradient id="hBody" cx="38%" cy="32%" r="78%"><stop offset="0" stop-color="#ff5a5f"/><stop offset=".35" stop-color="#e01b2f"/><stop offset=".75" stop-color="#a50d1e"/><stop offset="1" stop-color="#5e0410"/></radialGradient>
 <radialGradient id="hShade" cx="50%" cy="100%" r="70%"><stop offset="0" stop-color="#3a0008" stop-opacity=".75"/><stop offset="1" stop-color="#3a0008" stop-opacity="0"/></radialGradient>
@@ -57,9 +59,17 @@
 <linearGradient id="hRim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff9aa2" stop-opacity=".9"/><stop offset=".5" stop-color="#ff9aa2" stop-opacity="0"/><stop offset="1" stop-color="#ff6b7a" stop-opacity=".5"/></linearGradient>
 <clipPath id="hClip"><use href="#hP"/></clipPath>
 <filter id="hBlur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2"/></filter>
+
+<radialGradient id="cGlow"><stop offset="0" stop-color="#ff6b81" stop-opacity=".6"/><stop offset="1" stop-color="#ff6b81" stop-opacity="0"/></radialGradient>
+<linearGradient id="bGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff8fa3"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#ff8fa3"/></linearGradient>
 </defs>
-<circle class="glow" id="inGl" cx="150" cy="114" r="80"/>
-<g class="hrt" id="inHrt"><g transform="translate(111 79) scale(.78)">
+<path class="beam" id="inLA" d="M202 139 Q403.5 39.5 604.75 94.25"/><path class="beam" id="inLB" d="M1007 358 Q806.0 149.0 604.75 94.25"/>
+<g class="city" transform="translate(202 139)"><circle class="gl" r="46"/><circle class="ring" r="14"/><circle class="core" r="9"/><text y="-30" id="inCa">الجزائر</text></g>
+<g class="city" transform="translate(1007 358)"><circle class="gl" r="46"/><circle class="ring" r="14"/><circle class="core" r="9"/><text y="52" id="inCb">القاهرة</text></g>
+<circle class="head" id="inHA" r="9"/><circle class="head" id="inHB" r="9"/>
+<circle class="flash" id="inF" cx="605" cy="94" r="30"/>
+<circle class="glow" id="inGl" cx="605" cy="94" r="170"/>
+<g class="hrt" id="inHrt"><g transform="translate(520 18) scale(1.7)">
 <use href="#hP" fill="url(#hBody)"/>
 <g clip-path="url(#hClip)">
 <use href="#hP" fill="url(#hShade)"/>
@@ -70,35 +80,32 @@
 </g>
 <use href="#hP" fill="none" stroke="url(#hRim)" stroke-width="1.6"/>
 </g></g>
-<g id="inA"><circle class="halo" r="21"/><circle class="core" r="12"/></g>
-<g id="inB"><circle class="halo" r="21"/><circle class="core" r="12"/></g>
-</svg>
-<div class="burst" id="inBu"><b style="--x:-100px;--y:-90px">✨</b><b style="--x:100px;--y:-90px">💗</b><b style="--x:-130px;--y:20px">💕</b><b style="--x:125px;--y:25px">✨</b><b style="--x:-35px;--y:-140px">⭐</b><b style="--x:45px;--y:-135px">💖</b></div>
+</svg></div>
 <div class="nm" id="inNm">Us</div>
 </div>
 <script>
 (function () {
-  var el = document.getElementById('intro'), done, A = document.getElementById('inA'), B = document.getElementById('inB');
-  for (var i = 0; i < 26; i++) { var s = document.createElement('i'); s.style.left = Math.random() * 100 + '%'; s.style.top = Math.random() * 40 + '%'; s.style.animationDelay = Math.random() * 2 + 's'; el.appendChild(s); }
+  var el = document.getElementById('intro'), done;
   try { var raw = localStorage.getItem('us_names'); if (!raw) for (var j = 0; j < localStorage.length; j++) { var kk = localStorage.key(j); if (/us_names$/.test(kk)) raw = localStorage.getItem(kk); } var n = JSON.parse(raw || 'null'); if (n && n[0] && n[1]) document.getElementById('inNm').innerHTML = n[0].replace(/[<&]/g, '') + ' <span>♥</span> ' + n[1].replace(/[<&]/g, ''); } catch (e) {}
   window.__introP = new Promise(function (res) { done = res; });
-  // point on the arc: ends (60,204) (240,204), controls (96,66) (204,66)
-  function pt(t) { var u = 1 - t; return [u*u*u*60 + 3*u*u*t*96 + 3*u*t*t*204 + t*t*t*240, u*u*u*204 + 3*u*u*t*66 + 3*u*t*t*66 + t*t*t*204]; }
-  function put(g, t) { var p = pt(t); g.setAttribute('transform', 'translate(' + p[0].toFixed(1) + ' ' + p[1].toFixed(1) + ')'); }
-  var t0 = null, D = 1150, met = false, reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function meet() { met = true; A.style.opacity = B.style.opacity = '0'; ['inF', 'inHrt', 'inGl', 'inBu', 'inNm'].forEach(function (id) { document.getElementById(id).classList.add('go'); }); try { navigator.vibrate && navigator.vibrate([20, 60, 20]); } catch (e) {} }
+  var LA = document.getElementById('inLA'), LB = document.getElementById('inLB'), HA = document.getElementById('inHA'), HB = document.getElementById('inHB');
+  var la = LA.getTotalLength(), lb = LB.getTotalLength();
+  LA.style.strokeDasharray = LB.style.strokeDasharray = '2000'; LA.style.strokeDashoffset = LB.style.strokeDashoffset = '2000';
+  var t0 = null, D = 1300, met = false, reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function meet() { met = true; HA.style.opacity = HB.style.opacity = '0'; document.getElementById('inMw').classList.add('dim'); ['inF', 'inHrt', 'inGl', 'inNm'].forEach(function (id) { document.getElementById(id).classList.add('go'); }); try { navigator.vibrate && navigator.vibrate([20, 60, 20]); } catch (e) {} }
+  function at(p, len, e, h) { var q = p.getPointAtLength(len * e); h.setAttribute('cx', q.x); h.setAttribute('cy', q.y); p.style.strokeDashoffset = 2000 - len * e; }
   function step(ts) {
     if (!el.isConnected) return;
-    if (t0 === null) t0 = ts + 350;
+    if (t0 === null) { t0 = ts + 800; HA.style.opacity = HB.style.opacity = '1'; }
     var k = Math.max(0, Math.min(1, (ts - t0) / D)), e = k < .5 ? 4*k*k*k : 1 - Math.pow(-2*k + 2, 3) / 2;
-    put(A, e * .5); put(B, 1 - e * .5);
+    at(LA, la, e, HA); at(LB, lb, e, HB);
     if (k >= 1) { if (!met) meet(); return; }
     requestAnimationFrame(step);
   }
-  put(A, 0); put(B, 1);
-  if (reduce) meet(); else requestAnimationFrame(step);
+  at(LA, la, 0, HA); at(LB, lb, 0, HB);
+  if (reduce) { at(LA, la, 1, HA); at(LB, lb, 1, HB); meet(); } else requestAnimationFrame(step);
   function end() { if (!el || el._e) return; el._e = 1; el.classList.add('out'); setTimeout(function () { el.remove(); done(); }, 500); }
-  el.addEventListener('click', end); setTimeout(end, 3700);
+  el.addEventListener('click', end); setTimeout(end, 4300);
 })();
 </script>
 <canvas id="sky"></canvas>
