@@ -177,3 +177,40 @@ grant usage, select on all sequences in schema public to authenticated;
 create table if not exists app_keys (name text primary key, value text not null);
 alter table app_keys enable row level security;
 revoke all on app_keys from anon, authenticated;
+
+-- فضفضة (vent: read-only for the other one, with an "I hear you" mark) and خواطر (thoughts with comments)
+create table if not exists vents (
+  id bigint generated always as identity primary key,
+  author uuid not null references auth.users on delete cascade default auth.uid(),
+  body text,
+  voice text,
+  heard_at timestamptz,
+  created_at timestamptz default now()
+);
+create table if not exists thoughts (
+  id bigint generated always as identity primary key,
+  author uuid not null references auth.users on delete cascade default auth.uid(),
+  body text not null,
+  created_at timestamptz default now()
+);
+create table if not exists thought_comments (
+  id bigint generated always as identity primary key,
+  thought_id bigint not null references thoughts(id) on delete cascade,
+  author uuid not null references auth.users on delete cascade default auth.uid(),
+  body text not null,
+  created_at timestamptz default now()
+);
+alter table vents enable row level security;
+alter table thoughts enable row level security;
+alter table thought_comments enable row level security;
+create policy p_vent_read on vents for select to authenticated using (true);
+create policy p_vent_add on vents for insert to authenticated with check (author = auth.uid());
+create policy p_vent_heard on vents for update to authenticated using (author <> auth.uid()) with check (author <> auth.uid());
+create policy p_vent_del on vents for delete to authenticated using (author = auth.uid());
+create policy p_th_read on thoughts for select to authenticated using (true);
+create policy p_th_add on thoughts for insert to authenticated with check (author = auth.uid());
+create policy p_th_del on thoughts for delete to authenticated using (author = auth.uid());
+create policy p_tc_read on thought_comments for select to authenticated using (true);
+create policy p_tc_add on thought_comments for insert to authenticated with check (author = auth.uid());
+create policy p_tc_del on thought_comments for delete to authenticated using (author = auth.uid());
+alter publication supabase_realtime add table vents, thoughts, thought_comments;
