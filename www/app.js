@@ -416,10 +416,12 @@ function drawSky() {
 // ================= HOME =================
 U.screens.home = async (v) => {
   const me = U.me, p = U.partner;
+  document.body.classList.add('home-dark');
   v.innerHTML = `
-    <div style="display:flex;justify-content:flex-end;margin:6px -4px -20px"><button id="gear" class="link" aria-label="${t('settings')}" style="padding:6px">${I('gear', 26)}</button></div>
+    <div class="hstars" aria-hidden="true">${Array.from({ length: 34 }, () => `<i style="left:${(Math.random() * 100).toFixed(1)}%;top:${(Math.random() * 100).toFixed(1)}%;animation-delay:${(Math.random() * 4).toFixed(1)}s;--s:${(1 + Math.random() * 2).toFixed(1)}px"></i>`).join('')}</div>
+    <div class="hbar"><div class="hbrand">Us<svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 .5C8.7 5.6 10.4 7.3 15.5 8 10.4 8.7 8.7 10.4 8 15.5 7.3 10.4 5.6 8.7.5 8 5.6 7.3 7.3 5.6 8 .5Z" fill="#fff"/></svg></div><button id="gear" class="link" aria-label="${t('settings')}" style="padding:6px">${I('gear', 24)}</button></div>
     <div class="couple" style="margin-top:30px">${U.avatarHtml(me)}${U.avatarHtml(p)}</div>
-    <div class="hello">${h(me.name)} &amp; ${h(U.partnerName())}</div><div class="muted center" id="hst">${h(U.status())}</div>
+    <div class="hello">${h(me.name)} <span class="hstar">✦</span> ${h(U.partnerName())}</div><div class="muted center" id="hst">${h(U.status())}</div>
     <div class="card" style="margin-top:20px"><div class="clocks">
       <div><div class="muted">${t('timeHere')}</div><div class="tm" id="tmA"></div></div>
       <div><div class="muted">${t('timeThere')}</div><div class="tm" id="tmB"></div></div></div></div>
@@ -448,7 +450,7 @@ U.screens.home = async (v) => {
   tick(); const iv = setInterval(tick, 1000);
   const onP = () => { const e = $('#hst'); if (e) e.textContent = U.status(); };
   U.on('presence', onP);
-  U.onLeave(() => { clearInterval(iv); U.off('presence', onP); });
+  U.onLeave(() => { clearInterval(iv); U.off('presence', onP); document.body.classList.remove('home-dark'); });
   $('#gear').onclick = () => U.go('profile');
   $('#miss').onclick = () => Chat.sendMiss();
   $('#touchB').onclick = () => Extras.touch();
