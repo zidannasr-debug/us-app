@@ -49,6 +49,7 @@ const Parrot = (window.Parrot = {
     if (type !== 'chat') this.tickStreak(s);
     if (!s.wish || (s.wish.done && Date.now() > s.wish.next) || (!s.wish.done && Date.now() > s.wish.until)) s.wish = this.newWish(s);
     s.coins = (s.coins || 0) + earned;
+    if (window.ParrotMore && ParrotMore.onAct) ParrotMore.onAct(s, type);
     await this.save(type, d);
     return { s: this.st, up: this.level() > before, earned };
   },
@@ -329,14 +330,14 @@ U.screens.parrot = async (v) => {
 
   // ---------- games ----------
   $('#aG').onclick = () => {
-    const G = [['flappy', '🪶'], ['catch', '🌰'], ['simon', '🎵'], ['quiz', '💬'], ['match', '🃏']];
+    const G = [['flappy', '🪶'], ['catch', '🌰'], ['simon', '🎵'], ['rhythm', '💃'], ['match', '🃏']];
     U.sheet(`<h3>${t('prGames')}</h3><div class="pr-games">${G.map(([k, e]) => { const b = st.best[k] || {}; return `<button data-g="${k}"><span>${e}</span><b>${t('game_' + k)}</b><small>${t('pgBest')}: ${b[U.uid] || 0} · ${h(U.partnerName())}: ${b[U.partner ? U.partner.id : 'x'] || 0}</small></button>`; }).join('')}</div>`, (s, close) => {
       $$('[data-g]', s).forEach((b) => (b.onclick = () => { close(); play(b.dataset.g); }));
     });
   };
   const play = (game) => {
     ParrotGames.sprite = null;
-    const run = window.ParrotMore && ['quiz', 'match'].includes(game) ? (g, cb) => ParrotMore.startGame(g, cb) : (g, cb) => ParrotGames.start(g, cb);
+    const run = window.ParrotMore && ['rhythm', 'match'].includes(game) ? (g, cb) => ParrotMore.startGame(g, cb) : (g, cb) => ParrotGames.start(g, cb);
     run(game, async (score, coins, best) => {
       await did('game', { joy: 12, xp: 6 + Math.min(20, score), coins, hunger: -4 }, null, { wish: 'game', game, mutate: (x) => { x.best[game] = x.best[game] || {}; if (score > (x.best[game][U.uid] || 0)) x.best[game][U.uid] = score; } });
       if (best) fx('🏆', 6);
