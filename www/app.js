@@ -12,6 +12,26 @@ const U = (window.U = {
   sb: null, uid: null, me: null, partner: null, chan: null, online: false, partnerTyping: false,
   handlers: {}, screens: {}, tab: 'home', unread: 0, mediaCache: {},
 
+  // themes: each phone keeps its own choice (localStorage 'us_theme'); 'us' is the black-and-star look of the icon
+  THEMES: [['us', 1, '#000', '#fff'], ['auto', 0, 'linear-gradient(135deg,#f2f2f7 50%,#000 50%)', '#007aff'], ['light', 0, '#f2f2f7', '#007aff'], ['dark', 1, '#1c1c1e', '#0a84ff'], ['midnight', 1, '#0b1330', '#5aa9ff'], ['plum', 1, '#1d0f24', '#e36bff'], ['rose', 0, '#fff0f5', '#ff2d78'], ['lavender', 0, '#f3efff', '#7c4dff'], ['sand', 0, '#f7f0e6', '#c27a2c'], ['mint', 0, '#ecf8f3', '#14a37f']],
+  theme() { try { return localStorage.getItem('us_theme') || 'us'; } catch (e) { return 'us'; } },
+  applyTheme(id) {
+    id = id || this.theme();
+    const th = this.THEMES.find((x) => x[0] === id) || this.THEMES[0];
+    const dark = th[1] || (id === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.th = id; document.documentElement.classList.toggle('th-dark', !!dark);
+    document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || (dark ? '#000' : '#f2f2f7')));
+  },
+  themeSheet() {
+    const cur = this.theme();
+    this.sheet(`<h3>${t('theme')}</h3><div class="th-grid">${this.THEMES.map(([id, , bg, ac]) => `<button class="th-sw ${id === cur ? 'on' : ''}" data-th="${id}"><span class="th-prev" style="background:${bg}"><i style="background:${ac}"></i><i style="background:${ac};opacity:.5"></i>${id === 'us' ? '<b>✦</b>' : ''}</span><span>${t('th_' + id)}</span></button>`).join('')}</div>`, (sh, close) => {
+      sh.querySelectorAll('[data-th]').forEach((b) => (b.onclick = () => {
+        try { localStorage.setItem('us_theme', b.dataset.th); } catch (e) {}
+        this.applyTheme(b.dataset.th); sh.querySelectorAll('.th-sw').forEach((x) => x.classList.toggle('on', x === b)); this.haptic && this.haptic('light');
+        setTimeout(() => { close(); if (this.tab === 'profile') this.go('profile'); }, 250);
+      }));
+    });
+  },
   partnerName() { return (this.me && this.me.partner_nick) || (this.partner && this.partner.name) || '…'; },
 
   // ---------- start ----------
@@ -22,6 +42,7 @@ const U = (window.U = {
       navigator.serviceWorker.register('sw.js').catch(() => {});
       navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.open) this.go(e.data.open); });
     }
+    this.applyTheme(); try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.theme() === 'auto' && this.applyTheme()); } catch (e) {}
     const { data } = await this.sb.auth.getSession();
     if (!data.session) return this.showLogin();
     await this.boot(data.session.user);
@@ -416,10 +437,9 @@ function drawSky() {
 // ================= HOME =================
 U.screens.home = async (v) => {
   const me = U.me, p = U.partner;
-  document.body.classList.add('home-dark');
   v.innerHTML = `
     <div class="hstars" aria-hidden="true">${Array.from({ length: 34 }, () => `<i style="left:${(Math.random() * 100).toFixed(1)}%;top:${(Math.random() * 100).toFixed(1)}%;animation-delay:${(Math.random() * 4).toFixed(1)}s;--s:${(1 + Math.random() * 2).toFixed(1)}px"></i>`).join('')}</div>
-    <div class="hbar"><div class="hbrand">Us<svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 .5C8.7 5.6 10.4 7.3 15.5 8 10.4 8.7 8.7 10.4 8 15.5 7.3 10.4 5.6 8.7.5 8 5.6 7.3 7.3 5.6 8 .5Z" fill="#fff"/></svg></div><button id="gear" class="link" aria-label="${t('settings')}" style="padding:6px">${I('gear', 24)}</button></div>
+    <div class="hbar"><div class="hbrand">Us<svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 .5C8.7 5.6 10.4 7.3 15.5 8 10.4 8.7 8.7 10.4 8 15.5 7.3 10.4 5.6 8.7.5 8 5.6 7.3 7.3 5.6 8 .5Z" fill="currentColor"/></svg></div><button id="gear" class="link" aria-label="${t('settings')}" style="padding:6px">${I('gear', 24)}</button></div>
     <div class="couple" style="margin-top:30px">${U.avatarHtml(me)}${U.avatarHtml(p)}</div>
     <div class="hello">${h(me.name)} <span class="hstar">✦</span> ${h(U.partnerName())}</div><div class="muted center" id="hst">${h(U.status())}</div>
     <div id="sinceTop"></div>
@@ -458,7 +478,7 @@ U.screens.home = async (v) => {
   tick(); const iv = setInterval(tick, 1000);
   const onP = () => { const e = $('#hst'); if (e) e.textContent = U.status(); };
   U.on('presence', onP);
-  U.onLeave(() => { clearInterval(iv); U.off('presence', onP); document.body.classList.remove('home-dark'); });
+  U.onLeave(() => { clearInterval(iv); U.off('presence', onP); });
   $('#gear').onclick = () => U.go('profile');
   $('#miss').onclick = () => Chat.sendMiss();
   $('#touchB').onclick = () => Extras.touch();
@@ -513,6 +533,7 @@ U.screens.profile = async (v) => {
     <div class="group">
       <button class="cell" id="nt">${sq('bell', 'red')}<span class="grow">${t('notifications')}</span><span class="val">${push ? '✓' : t('enableNotif')}</span></button>
       <button class="cell" id="pin">${sq('lock', 'blue')}<span class="grow">${t('lock')}</span><span class="val">${localStorage.getItem('us_pin') ? '✓' : ''}</span></button>
+      <button class="cell" id="thm">${sq('sparkles', 'purple')}<span class="grow">${t('theme')}</span><span class="val">${h(t('th_' + U.theme()))}</span>${I('chevron', 18, 'chev')}</button>
       <button class="cell" id="ouch">${sq('mic', 'orange')}<span class="grow">${tMe('ouchVoice')}</span>${I('chevron', 18, 'chev')}</button>
       <button class="cell" id="wp">${sq('wall', 'indigo')}<span class="grow">${t('wallpaper')}</span>${I('chevron', 18, 'chev')}</button>
       ${localStorage.getItem('us_wall') ? `<button class="cell" id="wpx">${sq('x', 'orange')}<span class="grow">${t('removeWallpaper')}</span></button>` : ''}
@@ -547,6 +568,7 @@ U.screens.profile = async (v) => {
     });
   };
   $('#ouch').onclick = () => ouchSheet();
+  $('#thm').onclick = () => U.themeSheet();
   $('#nt').onclick = async () => { if (await U.enablePush()) U.go('profile'); };
   $('#lo').onclick = async () => { await U.sb.auth.signOut(); localStorage.removeItem('us_pin'); location.reload(); };
 };
