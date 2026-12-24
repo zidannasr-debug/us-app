@@ -66,7 +66,7 @@ Object.assign(Punch, {
         if (o.isMesh) {
           o.castShadow = true; o.frustumCulled = false;
           if (o.morphTargetDictionary) morphMeshes.push(o);
-          if (/Head|Body/.test(o.name) && o.material) { o.material = o.material.clone(); o.material.color.setRGB(0.93, 0.83, 0.76); headMats.push(o.material); }
+          if (/Head|Body/.test(o.name) && o.material) { o.material = o.material.clone(); o.material.color.setRGB(0.86, 0.74, 0.64); headMats.push(o.material); }
         }
       });
       // arms down from T-pose, slightly out, forearms a little bent
