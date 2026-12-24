@@ -669,3 +669,12 @@ body.home-dark .couple, body.home-dark .hello, body.home-dark #hst, body.home-da
 body.home-dark #view { position: relative; }
 @media (prefers-reduced-motion: reduce) { .hstars i, .hbrand svg, .hstar { animation: none; } }
 body.home-dark #gear { color: #fff; opacity: .85; }
+
+.since-top { display: block; width: 100%; margin-top: 16px; padding: 16px; border-radius: 18px; text-align: center; background: var(--bg2); color: var(--text); }
+body.home-dark .since-top { background: radial-gradient(120% 140% at 50% 0%, #222228, #0d0d0f 70%); border: 1px solid rgba(255,255,255,.1); box-shadow: 0 10px 30px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.06); position: relative; z-index: 1; }
+.since-top .lbl { color: var(--muted); font-size: 13px; font-weight: 600; }
+.since-val { margin-top: 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.since-val .sd { font-size: 44px; font-weight: 800; letter-spacing: -1px; line-height: 1.05; font-variant-numeric: tabular-nums; }
+body.home-dark .since-val .sd { text-shadow: 0 0 22px rgba(255,255,255,.18); }
+.since-val .su { font-size: 15px; font-weight: 600; color: var(--muted); margin-top: -2px; }
+.since-val .sclock { direction: ltr; font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 1px; opacity: .9; margin-top: 4px; }

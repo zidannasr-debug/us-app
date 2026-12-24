@@ -422,7 +422,8 @@ U.screens.home = async (v) => {
     <div class="hbar"><div class="hbrand">Us<svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 .5C8.7 5.6 10.4 7.3 15.5 8 10.4 8.7 8.7 10.4 8 15.5 7.3 10.4 5.6 8.7.5 8 5.6 7.3 7.3 5.6 8 .5Z" fill="#fff"/></svg></div><button id="gear" class="link" aria-label="${t('settings')}" style="padding:6px">${I('gear', 24)}</button></div>
     <div class="couple" style="margin-top:30px">${U.avatarHtml(me)}${U.avatarHtml(p)}</div>
     <div class="hello">${h(me.name)} <span class="hstar">✦</span> ${h(U.partnerName())}</div><div class="muted center" id="hst">${h(U.status())}</div>
-    <div class="card" style="margin-top:20px"><div class="clocks">
+    <div id="sinceTop"></div>
+    <div class="card" style="margin-top:12px"><div class="clocks">
       <div><div class="muted">${t('timeHere')}</div><div class="tm" id="tmA"></div></div>
       <div><div class="muted">${t('timeThere')}</div><div class="tm" id="tmB"></div></div></div></div>
     <div class="widget-row">
@@ -437,7 +438,11 @@ U.screens.home = async (v) => {
     $('#tmA') && ($('#tmA').textContent = U.fmtTime(Date.now(), me.tz));
     $('#tmB') && ($('#tmB').textContent = p && p.tz ? U.fmtTime(Date.now(), p.tz) : '—');
     $$('[data-cd]').forEach((el) => (el.textContent = countdown(el.dataset.cd).txt));
-    $$('[data-since]').forEach((el) => { const d = Math.floor((Date.now() - new Date(el.dataset.since)) / 86400000); el.textContent = `${d} ${t('days')}`; });
+    $$('[data-since]').forEach((el) => {
+      const ms = Math.max(0, Date.now() - new Date(String(el.dataset.since).slice(0, 10) + 'T00:00:00')), d = Math.floor(ms / 86400000), r = Math.floor((ms % 86400000) / 1000);
+      const p2 = (n) => String(n).padStart(2, '0');
+      el.innerHTML = `<span class="sd">${d}</span> <span class="su">${t('days')}</span><span class="sclock">${p2(Math.floor(r / 3600))}:${p2(Math.floor(r / 60) % 60)}:${p2(r % 60)}</span>`;
+    });
   };
   const st = await U.getSettings();
   const ctr = (key, label, mode) => {
@@ -445,7 +450,10 @@ U.screens.home = async (v) => {
     if (!val) return `<button class="cell plain" data-set="${key}"><span class="grow">${label}</span><span class="link">${t('setDate')}</span></button>`;
     return `<button class="cell plain counter" data-set="${key}" style="display:block"><div class="lbl">${label}</div><div class="big" ${mode === 'since' ? `data-since="${val}"` : `data-cd="${val}"`}></div></button>`;
   };
-  $('#counters').innerHTML = `<div class="group" style="margin-top:12px">${ctr('meet_date', t('untilMeet'))}${ctr('wedding_date', t('untilWedding'))}${ctr('since_date', t('together'), 'since')}</div>`;
+  $('#sinceTop').innerHTML = st.since_date
+    ? `<button class="since-top" data-set="since_date"><div class="lbl">${t('together')}</div><div class="since-val" data-since="${st.since_date}"></div></button>`
+    : `<button class="cell plain" data-set="since_date" style="margin-top:14px;border-radius:12px"><span class="grow">${t('together')}</span><span class="link">${t('setDate')}</span></button>`;
+  $('#counters').innerHTML = `<div class="group" style="margin-top:12px">${ctr('wedding_date', t('untilWedding'))}</div>`;
   $$('[data-set]').forEach((b) => (b.onclick = () => editDate(b.dataset.set, st[b.dataset.set])));
   tick(); const iv = setInterval(tick, 1000);
   const onP = () => { const e = $('#hst'); if (e) e.textContent = U.status(); };
