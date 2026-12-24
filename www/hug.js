@@ -3,19 +3,31 @@ const Hug = (window.Hug = {
   AVATARS: { m: 'models/naser.glb' },
   canShow() { return !!(U.partner && this.AVATARS[U.partner.gender] && window.THREE && THREE.GLTFLoader); },
 
-  show() {
+  show(msg) {
     if (!this.canShow() || $('#hug')) return false;
     const el = document.createElement('div'); el.id = 'hug';
     el.innerHTML = `<canvas></canvas><button class="overlay-close" id="hx">${I('x', 18)}</button>
       <div class="hug-cap"><div class="hug-name">${h(U.partnerName())}</div><div>${t('hugFrom')}</div></div>
-      <button class="btn hug-ok hidden" id="hok">${t('hugBack')}</button>`;
+      <div class="hug-btns hidden" id="hbt"><button class="btn hug-no" id="hno">${tMe('hugRefuse')}</button><button class="btn hug-ok" id="hok">${t('hugBack')}</button></div>`;
     document.body.appendChild(el);
     const canvas = el.querySelector('canvas');
     let raf, done = false;
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     const close = () => { if (done) return; done = true; cancelAnimationFrame(raf); r.dispose(); r.forceContextLoss(); el.classList.add('out'); setTimeout(() => el.remove(), 400); };
     $('#hx', el).onclick = close;
-    $('#hok', el).onclick = () => { U.haptic('beat'); U.burst('❤️'); close(); };
+    // accept: a ❤️ on the make-up message; refuse: he looks sad and steps back, and the partner gets 'still upset' with a new make-up button
+    $('#hok', el).onclick = () => {
+      U.haptic('beat'); U.burst('❤️'); close();
+      if (msg && msg.id) U.sb.from('messages').update({ reactions: { ...(msg.reactions || {}), [U.uid]: '❤️' } }).eq('id', msg.id).then(() => {});
+    };
+    $('#hno', el).onclick = () => {
+      if (refusedAt) return; refusedAt = performance.now(); U.haptic('light');
+      $('#hbt', el).classList.add('hidden'); el.classList.remove('warm'); el.classList.add('cold');
+      $('.hug-cap', el).innerHTML = `<div class="hug-name">💔</div><div>${tMe('hugRefused')}</div>`;
+      if (msg && msg.id) U.sb.from('messages').update({ reactions: { ...(msg.reactions || {}), [U.uid]: '💔' } }).eq('id', msg.id).then(() => {});
+      U.sb.from('messages').insert({ kind: 'upset', body: tMe('stillUpset'), reply_to: msg && msg.id ? msg.id : null }).then(() => U.push('upset'));
+      setTimeout(close, 2600);
+    };
     r.setPixelRatio(Math.min(2, devicePixelRatio));
     r.outputEncoding = THREE.sRGBEncoding; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.9;
     const scene = new THREE.Scene();
@@ -51,7 +63,7 @@ const Hug = (window.Hug = {
       bone.quaternion.copy(P.clone().invert().multiply(R).multiply(P).multiply(base));
     };
 
-    let B = {}, avatar, morphs = [], posed = {}, poses = {}, legBase = {}, headY = 1.6;
+    let B = {}, headBase = null, avatar, morphs = [], posed = {}, poses = {}, legBase = {}, headY = 1.6;
     const setMorph = (n, v) => morphs.forEach((m) => { const i = m.morphTargetDictionary[n]; if (i !== undefined) m.morphTargetInfluences[i] = v; });
     const ik = (side, target) => {
       const n = side > 0 ? 'Left' : 'Right', up = B[n + 'Arm'], fo = B[n + 'ForeArm'], ha = B[n + 'Hand'];
@@ -84,6 +96,7 @@ const Hug = (window.Hug = {
       reset(); ik(1, C.clone().add(V(0.12, 0.05, 0.5))); ik(-1, C.clone().add(V(-0.12, 0.05, 0.5))); poses.hug = snap();
       reset();
       ['LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg'].forEach((n) => B[n] && (legBase[n] = B[n].quaternion.clone()));
+      headBase = B.Head.quaternion.clone();
       headY = wp(B.Head).y + 0.06;
       cam.position.set(0, headY, 2.6); cam.lookAt(0, headY - 0.12, 0);
       avatar.position.z = -2.4;
@@ -91,23 +104,26 @@ const Hug = (window.Hug = {
       raf = requestAnimationFrame(loop);
     }, undefined, () => close());
 
-    let t0 = 0, last = 0, chimed = false, nextHeart = 0;
+    let t0 = 0, last = 0, chimed = false, nextHeart = 0, refusedAt = 0;
     const ease = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
     const loop = (ts) => {
       raf = requestAnimationFrame(loop);
       const T = Hug._fixT != null ? Hug._fixT : (ts - t0) / 1000, dt = Math.min(0.033, (ts - (last || ts)) / 1000); last = ts;
       // 0-1.1s open arms, 1.1-3.3s walk in, 3.1-4s close the hug
       const open = ease(T / 1.1), walk = ease((T - 1.1) / 2.2), hug = ease((T - 3.1) / 0.9);
-      Object.keys(posed).forEach((n) => { const q = B[n].quaternion.copy(posed[n]); q.slerp(poses.open[n], open); q.slerp(poses.hug[n], hug); });
+      const sad = refusedAt ? ease((ts - refusedAt) / 900) : 0;
+      Object.keys(posed).forEach((n) => { const q = B[n].quaternion.copy(posed[n]); q.slerp(poses.open[n], open); q.slerp(poses.hug[n], hug); q.slerp(posed[n], sad); });
       const stepping = T > 1.1 && T < 3.3;
       const ph = Math.sin((T - 1.1) * 7.5) * 0.38 * (stepping ? Math.sin(Math.PI * walk) * 1.4 : 0);
       if (B.LeftUpLeg) { rotX(B.LeftUpLeg, legBase.LeftUpLeg, -ph); rotX(B.RightUpLeg, legBase.RightUpLeg, ph); rotX(B.LeftLeg, legBase.LeftLeg, Math.max(0, ph) * 1.2); rotX(B.RightLeg, legBase.RightLeg, Math.max(0, -ph) * 1.2); }
-      avatar.position.z = -2.4 + walk * 3.85;
+      avatar.position.z = -2.4 + walk * 3.85 - sad * 0.7;
       avatar.position.y = stepping ? -Math.abs(Math.sin((T - 1.1) * 7.5)) * 0.025 : 0;
-      setMorph('mouthSmileLeft', 0.75 * open); setMorph('mouthSmileRight', 0.75 * open); setMorph('cheekSquintLeft', 0.4 * open); setMorph('cheekSquintRight', 0.4 * open);
+      setMorph('mouthSmileLeft', 0.75 * open * (1 - sad)); setMorph('mouthSmileRight', 0.75 * open * (1 - sad)); setMorph('cheekSquintLeft', 0.4 * open * (1 - sad)); setMorph('cheekSquintRight', 0.4 * open * (1 - sad));
+      ['mouthFrownLeft', 'mouthFrownRight'].forEach((k) => setMorph(k, 0.8 * sad)); setMorph('browInnerUp', 0.9 * sad); setMorph('mouthPucker', 0.3 * sad); ['eyeLookDownLeft', 'eyeLookDownRight'].forEach((k) => setMorph(k, 0.5 * sad));
+      if (B.Head) { B.Head.quaternion.copy(headBase); if (sad) B.Head.rotateX(0.25 * sad); }
       const bl = (ts / 1000) % 3.4 < 0.12 ? 1 : 0; setMorph('eyeBlinkLeft', bl); setMorph('eyeBlinkRight', bl); setMorph('eyeSquintLeft', 0.35 * open); setMorph('eyeSquintRight', 0.35 * open);
-      if (hug > 0.4 && !chimed) { chimed = true; U.haptic('beat'); U.beep(523, 220); setTimeout(() => U.beep(659, 220), 160); setTimeout(() => U.beep(784, 380), 320); el.classList.add('warm'); setTimeout(() => $('#hok', el) && $('#hok', el).classList.remove('hidden'), 900); }
-      if (T > 0.5 && ts > nextHeart) { heart(); nextHeart = ts + (hug > 0 ? 90 : 320); }
+      if (hug > 0.4 && !chimed) { chimed = true; U.haptic('beat'); U.beep(523, 220); setTimeout(() => U.beep(659, 220), 160); setTimeout(() => U.beep(784, 380), 320); el.classList.add('warm'); setTimeout(() => !refusedAt && $('#hbt', el) && $('#hbt', el).classList.remove('hidden'), 900); }
+      if (T > 0.5 && !refusedAt && ts > nextHeart) { heart(); nextHeart = ts + (hug > 0 ? 90 : 320); }
       for (let i = hearts.length - 1; i >= 0; i--) { const s = hearts[i], u = s.userData; u.life += dt; s.position.y += u.v * dt; s.position.x += Math.sin(u.life * 2 + u.w) * 0.003; s.material.opacity = Math.max(0, 1 - u.life / 3.2); if (u.life > 3.2) { scene.remove(s); s.material.dispose(); hearts.splice(i, 1); } }
       r.render(scene, cam);
     };

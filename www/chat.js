@@ -23,7 +23,7 @@ const Chat = (window.Chat = {
   },
   hugFor(m) {
     const k = 'us_hug_' + m.id; if (localStorage.getItem(k)) return; localStorage.setItem(k, '1');
-    if (!(window.Hug && Hug.show())) { U.burst('🤗'); U.haptic('beat'); }
+    if (!(window.Hug && Hug.show(m))) { U.burst('🤗'); U.haptic('beat'); }
   },
   async loadOlder() {
     if (this.oldestLoaded || this._loadingOld || !this.msgs.length) return;

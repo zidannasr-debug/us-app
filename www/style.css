@@ -239,7 +239,11 @@ h3 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
 #hug .overlay-close { position: absolute; top: calc(env(safe-area-inset-top) + 12px); inset-inline-end: 14px; z-index: 2; }
 #hug .hug-cap { position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 56px); text-align: center; color: #fff; font-size: 17px; text-shadow: 0 2px 10px rgba(0,0,0,.5); }
 #hug .hug-name { font-size: 28px; font-weight: 700; margin-bottom: 4px; }
-#hug .hug-ok { position: absolute; left: 24px; right: 24px; bottom: calc(env(safe-area-inset-bottom) + 28px); background: #fff; color: #d6336c; font-weight: 700; }
+#hug .hug-btns { position: absolute; left: 20px; right: 20px; bottom: calc(env(safe-area-inset-bottom) + 28px); display: flex; gap: 10px; }
+#hug .hug-btns .btn { flex: 1; font-weight: 700; }
+#hug .hug-ok { background: #fff; color: #d6336c; flex: 1.4 !important; }
+#hug .hug-no { background: rgba(255,255,255,.18); color: #fff; backdrop-filter: blur(8px); }
+#hug.cold { background: radial-gradient(120% 80% at 50% 40%, #3a3a46 0%, #15151c 70%); }
 
 .btn.rec { background: var(--red); animation: pulse 1s infinite; }
 
