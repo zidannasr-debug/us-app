@@ -1,0 +1,105 @@
+// Supabase Edge Function named "push"
+// Sends a phone notification to the OTHER person.
+// Makes its own notification keys on first use and keeps them in the private app_keys table.
+import webpush from "npm:web-push@3.6.7";
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { SignJWT, importPKCS8 } from "npm:jose@5";
+
+// iPhone app notifications go through Apple (APNs).
+// Secrets needed for that: APNS_KEY (the .p8 file text), APNS_KEY_ID, APNS_TEAM_ID
+const BUNDLE_ID = "com.naser.us";
+let apnsJwt = "", apnsAt = 0;
+async function apnsToken() {
+  if (apnsJwt && Date.now() - apnsAt < 45 * 60 * 1000) return apnsJwt;
+  const key = await importPKCS8(Deno.env.get("APNS_KEY")!.replace(/\\n/g, "\n"), "ES256");
+  apnsJwt = await new SignJWT({}).setProtectedHeader({ alg: "ES256", kid: Deno.env.get("APNS_KEY_ID")! }).setIssuer(Deno.env.get("APNS_TEAM_ID")!).setIssuedAt().sign(key);
+  apnsAt = Date.now();
+  return apnsJwt;
+}
+async function sendApns(token: string, title: string, body: string, type: string, tag: string) {
+  const isCall = type === "call" || type === "video";
+  const r = await fetch(`https://api.push.apple.com/3/device/${token}`, {
+    method: "POST",
+    headers: {
+      authorization: `bearer ${await apnsToken()}`,
+      "apns-topic": BUNDLE_ID,
+      "apns-push-type": "alert",
+      "apns-priority": "10",
+      "apns-collapse-id": tag.slice(0, 64),
+      "apns-expiration": String(Math.floor(Date.now() / 1000) + (isCall ? 45 : 86400)),
+    },
+    body: JSON.stringify({ aps: { alert: { title, body }, sound: "default", "thread-id": type, "interruption-level": isCall ? "time-sensitive" : "active" }, type }),
+  });
+  return r.status;
+}
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
+// Notification texts. Messages never show their content.
+const TEXTS: Record<string, { ar: [string, string]; en: [string, string] }> = {
+  message: { ar: ["Us", "رسالة جديدة 💬"], en: ["Us", "New message 💬"] },
+  call: { ar: ["Us", "مكالمة واردة 📞"], en: ["Us", "Incoming call 📞"] },
+  video: { ar: ["Us", "مكالمة فيديو واردة 🎥"], en: ["Us", "Incoming video call 🎥"] },
+  missed: { ar: ["Us", "مكالمة فايتة"], en: ["Us", "Missed call"] },
+  miss: { ar: ["Us", "وحشتيني ❤️"], en: ["Us", "I miss you ❤️"] },
+  miss_f: { ar: ["Us", "وحشتني ❤️"], en: ["Us", "I miss you ❤️"] },
+  touch: { ar: ["Us", "مستنيك تلمس الشاشة 👆"], en: ["Us", "Waiting for your touch 👆"] },
+  moon: { ar: ["Us", "بيبص للقمر دلوقتي 🌙"], en: ["Us", "Looking at the moon right now 🌙"] },
+  moon_f: { ar: ["Us", "بتبص للقمر دلوقتي 🌙"], en: ["Us", "Looking at the moon right now 🌙"] },
+  moonboth: { ar: ["Us", "بصّيتوا للقمر في نفس الوقت 🌕✨"], en: ["Us", "You both looked at the moon together 🌕✨"] },
+  game: { ar: ["Us", "عايز يلعب معاكي 🎮"], en: ["Us", "Wants to play with you 🎮"] },
+  game_f: { ar: ["Us", "عايزة تلعب معاك 🎮"], en: ["Us", "Wants to play with you 🎮"] },
+  letter: { ar: ["Us", "جواب جديد مستنيك 💌"], en: ["Us", "A new letter is waiting 💌"] },
+};
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  try {
+    const url = Deno.env.get("SUPABASE_URL")!;
+    const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const auth = req.headers.get("Authorization") ?? "";
+    const admin = createClient(url, service);
+    const { data: u } = await admin.auth.getUser(auth.replace("Bearer ", ""));
+    if (!u?.user) return new Response("no", { status: 401, headers: cors });
+    const me = u.user.id;
+
+    const { type = "message", tag } = await req.json().catch(() => ({}));
+    const { data: rows } = await admin.from("app_keys").select("name, value").in("name", ["vapid_public", "vapid_private"]);
+    let pub = rows?.find((r) => r.name === "vapid_public")?.value, priv = rows?.find((r) => r.name === "vapid_private")?.value;
+    if (!pub || !priv) {
+      const k = webpush.generateVAPIDKeys();
+      await admin.from("app_keys").upsert([{ name: "vapid_public", value: k.publicKey }, { name: "vapid_private", value: k.privateKey }]);
+      pub = k.publicKey; priv = k.privateKey;
+    }
+    if (type === "vapid") return new Response(JSON.stringify({ key: pub }), { headers: { ...cors, "Content-Type": "application/json" } });
+    webpush.setVapidDetails("mailto:us@example.com", pub, priv);
+
+    const { data: subs } = await admin.from("push_subs").select("endpoint, owner, sub").neq("owner", me);
+    const { data: profs } = await admin.from("profiles").select("id, lang, gender");
+    const meFemale = profs?.find((p) => p.id === me)?.gender === "f";
+    const langOf = (id: string) => (profs?.find((p) => p.id === id)?.lang === "en" ? "en" : "ar");
+
+    for (const s of subs ?? []) {
+      const t = (meFemale && TEXTS[type + "_f"]) || TEXTS[type] || TEXTS.message;
+      const [title, body] = t[langOf(s.owner)];
+      const payload = JSON.stringify({ title, body, type, tag: tag ?? type });
+      try {
+        if (s.sub.apns) {
+          const st = await sendApns(s.sub.apns, title, body, type, tag ?? type);
+          if (st === 410) await admin.from("push_subs").delete().eq("endpoint", s.endpoint);
+          continue;
+        }
+        await webpush.sendNotification(s.sub, payload, { TTL: type === "call" || type === "video" ? 45 : 86400, urgency: "high" });
+      } catch (e) {
+        const code = (e as { statusCode?: number }).statusCode;
+        if (code === 404 || code === 410) await admin.from("push_subs").delete().eq("endpoint", s.endpoint);
+      }
+    }
+    return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, "Content-Type": "application/json" } });
+  } catch (e) {
+    return new Response(JSON.stringify({ error: String(e) }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
+  }
+});
