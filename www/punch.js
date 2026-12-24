@@ -18,7 +18,10 @@ const Punch = (window.Punch = {
     $('#pDone').onclick = () => this.finish();
     this.hits = 0;
     this.anger = 1;
-    this.start($('#pc'));
+    const AVATARS = { m: 'models/naser.glb' };
+    const av = AVATARS[(U.partner || {}).gender];
+    if (av && this.startAvatar) this.startAvatar($('#pc'), av);
+    else this.start($('#pc'));
   },
 
   start(canvas) {
