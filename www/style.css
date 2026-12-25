@@ -825,3 +825,13 @@ body.pm-flash::after { content: ''; position: fixed; inset: 0; background: #fff;
 .msg.me .meta { color: rgba(255,255,255,.85); opacity: 1; }
 .msg.them .meta { opacity: .55; }
 .msg .tx { unicode-bidi: plaintext; text-align: start; display: block; }
+
+/* ===== punch: first-person boxing gloves ===== */
+.pg-gloves { position: absolute; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
+.pg-glove { position: absolute; bottom: -58px; width: 168px; height: auto; filter: drop-shadow(0 10px 18px rgba(0,0,0,.35)); animation: pgGuard 1.8s ease-in-out infinite; transform-origin: 50% 80%; }
+.pg-glove.l { left: -4%; rotate: 18deg; }
+.pg-glove.r { right: -4%; rotate: -18deg; animation-delay: -.9s; }
+.pg-glove.go { animation: none; z-index: 3; }
+@keyframes pgGuard { 0%,100% { translate: 0 0; } 50% { translate: 0 -8px; } }
+@keyframes pgGuardL { 0%,100% { translate: 0 0; } 50% { translate: 0 -8px; } }
+.punch-hint { bottom: 210px; }

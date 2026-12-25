@@ -1,6 +1,6 @@
 // Make-up hug: the partner's 3D avatar opens its arms, walks up to the screen and hugs you, with hearts.
 const Hug = (window.Hug = {
-  AVATARS: { m: 'models/naser.glb' },
+  AVATARS: { m: 'models/naser.glb?v=2' },
   canShow() { return !!(U.partner && this.AVATARS[U.partner.gender] && window.THREE && THREE.GLTFLoader); },
 
   show(msg) {

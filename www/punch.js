@@ -19,7 +19,7 @@ const Punch = (window.Punch = {
     this.hits = 0;
     this.anger = 1;
     this.loadVoices();
-    const AVATARS = { m: 'models/naser.glb' };
+    const AVATARS = { m: 'models/naser.glb?v=2' };
     const av = AVATARS[(U.partner || {}).gender];
     if (av && this.startAvatar) this.startAvatar($('#pc'), av);
     else this.start($('#pc'));
@@ -346,8 +346,10 @@ const Punch = (window.Punch = {
     const c = document.createElement('canvas'); c.width = size; c.height = bold ? size / 2 : size;
     const x = c.getContext('2d'); x.textAlign = 'center'; x.textBaseline = 'middle';
     if (bold) {
-      x.font = `900 ${size * 0.3}px -apple-system, "SF Arabic", sans-serif`;
-      x.lineWidth = size * 0.04; x.strokeStyle = '#1c1c1e'; x.strokeText(txt, size / 2, size / 4);
+      if (/[\u0600-\u06FF]/.test(txt)) x.direction = 'rtl';
+      let fs = size * 0.3; x.font = `900 ${fs}px -apple-system, "SF Arabic", sans-serif`;
+      const w = x.measureText(txt).width; if (w > size * 0.9) { fs *= (size * 0.9) / w; x.font = `900 ${fs}px -apple-system, "SF Arabic", sans-serif`; }
+      x.lineWidth = fs * 0.13; x.strokeStyle = '#1c1c1e'; x.strokeText(txt, size / 2, size / 4);
       x.fillStyle = '#ffd60a'; x.fillText(txt, size / 2, size / 4);
     } else { x.font = `${size * 0.75}px sans-serif`; x.fillText(txt, size / 2, size / 2 + size * 0.05); }
     const tex = new THREE.CanvasTexture(c); return tex;
