@@ -6,19 +6,42 @@ Object.assign(Parrot, {
     { id: 'sunflower', kind: 'treat', e: '🌻', price: 6, hunger: 22, joy: 4 },
     { id: 'mango', kind: 'treat', e: '🥭', price: 15, hunger: 15, joy: 22 },
     { id: 'cake', kind: 'treat', e: '🎂', price: 40, hunger: 20, joy: 45 },
+    { id: 'apple', kind: 'treat', e: '🍎', price: 8, hunger: 14, joy: 8 },
+    { id: 'peanuts', kind: 'treat', e: '🥜', price: 12, hunger: 28, joy: 6 },
+    { id: 'melon', kind: 'treat', e: '🍉', price: 18, hunger: 16, joy: 26 },
+    { id: 'cookie', kind: 'treat', e: '🍪', price: 25, hunger: 12, joy: 32 },
+    { id: 'icecream', kind: 'treat', e: '🍦', price: 35, hunger: 8, joy: 50 },
     { id: 'hat', kind: 'wear', slot: 'head', e: '🎉', price: 60 },
     { id: 'crown', kind: 'wear', slot: 'head', e: '👑', price: 220 },
     { id: 'glasses', kind: 'wear', slot: 'face', e: '😎', price: 80 },
     { id: 'bow', kind: 'wear', slot: 'neck', e: '🎀', price: 50 },
     { id: 'scarf', kind: 'wear', slot: 'neck', e: '🧣', price: 70 },
+    { id: 'flower', kind: 'wear', slot: 'head', e: '🌸', price: 45 },
+    { id: 'cap', kind: 'wear', slot: 'head', e: '🧢', price: 90 },
+    { id: 'cowboy', kind: 'wear', slot: 'head', e: '🤠', price: 150 },
+    { id: 'halo', kind: 'wear', slot: 'head', e: '😇', price: 300 },
+    { id: 'heartglasses', kind: 'wear', slot: 'face', e: '😍', price: 120 },
+    { id: 'mustache', kind: 'wear', slot: 'face', e: '🥸', price: 70 },
+    { id: 'tie', kind: 'wear', slot: 'neck', e: '👔', price: 80 },
+    { id: 'medal', kind: 'wear', slot: 'neck', e: '🏅', price: 140 },
+    { id: 'chain', kind: 'wear', slot: 'neck', e: '📿', price: 200 },
     { id: 'plant', kind: 'room', e: '🪴', price: 60 },
     { id: 'mirror', kind: 'room', e: '🪞', price: 100 },
     { id: 'rope', kind: 'room', e: '🪢', price: 80 },
     { id: 'lights', kind: 'room', e: '✨', price: 120 },
     { id: 'disco', kind: 'room', e: '🪩', price: 160 },
+    { id: 'rug', kind: 'room', e: '🧶', price: 70 },
+    { id: 'balloons', kind: 'room', e: '🎈', price: 90 },
+    { id: 'frame', kind: 'room', e: '🖼️', price: 110 },
+    { id: 'flags', kind: 'room', e: '🇪🇬', price: 120 },
+    { id: 'fishbowl', kind: 'room', e: '🐠', price: 140 },
+    { id: 'moonlamp', kind: 'room', e: '🌙', price: 180 },
     { id: 'wall_blue', kind: 'wall', e: '🟦', price: 50, c: ['#e8f3ff', '#c8e1ff'] },
     { id: 'wall_pink', kind: 'wall', e: '🩷', price: 50, c: ['#fff0f6', '#ffd3e6'] },
     { id: 'wall_mint', kind: 'wall', e: '🟩', price: 50, c: ['#eefcf4', '#c9f2dc'] },
+    { id: 'wall_lav', kind: 'wall', e: '🟪', price: 60, c: ['#f6f1ff', '#ddd0ff'] },
+    { id: 'wall_sun', kind: 'wall', e: '🟧', price: 60, c: ['#fff7e8', '#ffd9a8'] },
+    { id: 'wall_night', kind: 'wall', e: '🌌', price: 120, c: ['#1d2346', '#3a4688'] },
   ],
   item(id) { return this.SHOP.find((x) => x.id === id); },
   ensure(s = this.st) {
@@ -69,6 +92,15 @@ Object.assign(Parrot, {
     if (wear.face === 'glasses') p.push('<g class="acc"><rect x="73.5" y="30" width="15" height="9" rx="3.5" fill="#111" opacity=".92"/><path d="M73.5 33 L60 31" stroke="#111" stroke-width="2"/><path d="M76 32 l4 0" stroke="#fff" stroke-width="1.2" opacity=".6"/></g>');
     if (wear.neck === 'bow') p.push('<g class="acc"><path d="M66 60 L56 54 L56 66 Z M66 60 L76 54 L76 66 Z" fill="#ff3b30"/><circle cx="66" cy="60" r="3" fill="#c22a33"/></g>');
     if (wear.neck === 'scarf') p.push('<g class="acc"><path d="M50 54 q18 10 36 0 l0 7 q-18 10 -36 0z" fill="#ff5a5f"/><path d="M56 59 v6 M64 61 v7 M72 61 v7 M80 58 v6" stroke="#fff" stroke-width="2" opacity=".7"/><path d="M76 62 l6 18 l-7 1 l-4 -16z" fill="#ff5a5f"/></g>');
+    if (wear.head === 'flower') p.push('<g class="acc">' + [0, 72, 144, 216, 288].map((a) => `<circle cx="${60 + Math.cos((a * Math.PI) / 180) * 5}" cy="${17 + Math.sin((a * Math.PI) / 180) * 5}" r="4.2" fill="#ff8fc0"/>`).join('') + '<circle cx="60" cy="17" r="3" fill="#ffd23f"/></g>');
+    if (wear.head === 'cap') p.push('<g class="acc"><path d="M50 27 C50 8 88 4 90 24 Z" fill="#e0202e"/><path d="M86 22 C95 21 103 23 106 27 C99 28 92 28 87 27 Z" fill="#b5141f"/><circle cx="69" cy="8" r="2.4" fill="#b5141f"/><path d="M58 24 C62 14 72 10 80 12" stroke="#fff" stroke-width="2" fill="none" opacity=".5"/></g>');
+    if (wear.head === 'cowboy') p.push('<g class="acc"><ellipse cx="70" cy="20" rx="30" ry="5.5" fill="#8b5a2b"/><path d="M55 20 C55 2 85 2 85 20 Z" fill="#a0692f"/><path d="M55 16 H85" stroke="#5a3515" stroke-width="3"/><path d="M66 4 q4 4 8 0" stroke="#5a3515" stroke-width="1.5" fill="none"/></g>');
+    if (wear.head === 'halo') p.push('<g class="acc halo"><ellipse cx="70" cy="6" rx="15" ry="4" fill="none" stroke="#ffe066" stroke-width="3.2"/><ellipse cx="70" cy="6" rx="15" ry="4" fill="none" stroke="#fff6bf" stroke-width="1"/></g>');
+    if (wear.face === 'heartglasses') p.push('<g class="acc"><path d="M81 41 C72 35 73 28 77.5 28.5 C79.5 28.7 81 30.5 81 31.5 C81 30.5 82.5 28.7 84.5 28.5 C89 28 90 35 81 41 Z" fill="#ff2d6a" stroke="#b0103f" stroke-width="1"/><path d="M73.5 32 L60 30" stroke="#b0103f" stroke-width="2"/><path d="M77 31 l2 -1" stroke="#fff" stroke-width="1.2" opacity=".7"/></g>');
+    if (wear.face === 'mustache') p.push('<g class="acc"><path d="M87 43 C84 49 77 49 75 45 C79 47 83 45 86 41 Z M89 43 C92 49 99 50 101 45 C97 47 93 45 90 41 Z" fill="#2a1d14"/></g>');
+    if (wear.neck === 'tie') p.push('<g class="acc"><path d="M62 56 H71 L69 62 H64 Z" fill="#1f4fd1"/><path d="M64 62 L60 84 L66.5 91 L73 84 L69 62 Z" fill="#2f6fde"/><path d="M62 68 L71 66 M61 75 L72 73 M61 82 L72 80" stroke="#ffd23f" stroke-width="1.8"/></g>');
+    if (wear.neck === 'medal') p.push('<g class="acc"><path d="M57 54 L66 70 L75 54" stroke="#2f6fde" stroke-width="4" fill="none"/><path d="M60 54 L66 66 L72 54" stroke="#e0202e" stroke-width="2" fill="none"/><circle cx="66" cy="75" r="7" fill="#ffc300" stroke="#c79100" stroke-width="1.5"/><path d="M66 71 l1.3 2.8 3 .3 -2.3 2 .7 3 -2.7 -1.6 -2.7 1.6 .7 -3 -2.3 -2 3 -.3z" fill="#fff3b0"/></g>');
+    if (wear.neck === 'chain') p.push('<g class="acc"><path d="M50 54 Q68 74 86 54" stroke="#e6b422" stroke-width="3" fill="none" stroke-dasharray="3 2"/><path d="M68 64 C64 60 62 66 68 71 C74 66 72 60 68 64 Z" fill="#ffc300" stroke="#c79100" stroke-width="1"/></g>');
     return p.join('');
   },
   roomSvg(s) {
@@ -78,6 +110,17 @@ Object.assign(Parrot, {
     if (r.includes('rope')) out.push('<g><path d="M268 0 C262 40 276 80 268 130" stroke="#d9a066" stroke-width="5" fill="none"/>' + [30, 60, 90, 120].map((y) => `<circle cx="${268 + Math.sin(y / 20) * 4}" cy="${y}" r="5" fill="${['#ff5a5f', '#4d9dff', '#ffd23f', '#3ccf7a'][y / 30 - 1]}"/>`).join('') + '</g>');
     if (r.includes('mirror')) out.push('<g><ellipse cx="300" cy="80" rx="24" ry="32" fill="#9fd3ff" stroke="#d4a373" stroke-width="5"/><path d="M288 64 l10 -8 M286 76 l16 -12" stroke="#fff" stroke-width="2.5" opacity=".7"/></g>');
     if (r.includes('plant')) out.push('<g><path d="M16 372 l6 -26 h28 l6 26z" fill="#c8693c"/><path d="M36 346 C30 320 14 316 10 300 C26 304 36 318 36 346 M36 346 C40 316 54 306 66 300 C62 318 46 326 36 346 M36 346 C34 322 38 304 36 288" stroke="#2f9e5b" stroke-width="7" fill="none" stroke-linecap="round"/></g>');
+    if (r.includes('balloons')) out.push('<g class="balloons">' + [[338, 62, '#ff3b5c'], [352, 84, '#ffd23f'], [330, 96, '#4d9dff']].map(([x, y, c]) => `<path d="M${x} ${y + 15} C${x - 4} ${y + 50} ${x + 6} ${y + 80} ${x - 2} ${y + 110}" stroke="#bbb" stroke-width="1" fill="none"/><ellipse cx="${x}" cy="${y}" rx="11" ry="14" fill="${c}"/><path d="M${x - 2} ${y + 14} l2 4 2 -4z" fill="${c}"/><ellipse cx="${x - 4}" cy="${y - 5}" rx="3" ry="4.5" fill="#fff" opacity=".45"/>`).join('') + '</g>');
+    if (r.includes('frame')) out.push('<g><rect x="172" y="238" width="50" height="46" rx="4" fill="#c8915a"/><rect x="178" y="244" width="38" height="34" rx="2" fill="#ffe3ec"/><path d="M197 272 C184 264 184 254 190 252.5 C193.5 251.8 196.3 254 197 256 C197.7 254 200.5 251.8 204 252.5 C210 254 210 264 197 272 Z" fill="#ff3b5c"/><text x="197" y="262.5" font-size="7" font-weight="900" fill="#fff" text-anchor="middle" direction="ltr" font-family="Arial">Us</text></g>');
+    if (r.includes('flags')) out.push('<g><path d="M246 290 L262 236 M290 290 L274 236" stroke="#8a8f96" stroke-width="2.5" stroke-linecap="round"/><g transform="rotate(16 262 236)"><rect x="232" y="236" width="30" height="20" fill="#fff"/><rect x="232" y="236" width="30" height="6.7" fill="#ce1126"/><rect x="232" y="249.3" width="30" height="6.7" fill="#111"/><circle cx="247" cy="246" r="2.3" fill="#c09300"/></g><g transform="rotate(-16 274 236)"><rect x="274" y="236" width="30" height="20" fill="#fff"/><rect x="274" y="236" width="15" height="20" fill="#006233"/><circle cx="289" cy="246" r="5.2" fill="#d21034"/><circle cx="290.8" cy="246" r="4.3" fill="#fff"/><path d="M293 243.7 l.6 1.6 1.7 0 -1.4 1 .5 1.6 -1.4 -1 -1.4 1 .5 -1.6 -1.4 -1 1.7 0z" fill="#d21034"/></g></g>');
+    if (r.includes('moonlamp')) out.push('<g class="moonlamp"><path d="M246 0 V36" stroke="#aaa" stroke-width="1.2"/><circle cx="246" cy="52" r="22" fill="#fff4c2" opacity=".25"/><path d="M252 36 A16 16 0 1 0 252 68 A20 20 0 0 1 252 36 Z" fill="#ffe680"/><circle cx="242" cy="46" r="1.6" fill="#e8c94a"/><circle cx="240" cy="57" r="2.2" fill="#e8c94a"/></g>');
+    return out.join('');
+  },
+  // things that sit on the floor or the window sill, drawn over them
+  roomFrontSvg(s) {
+    const r = s.room || [], out = [];
+    if (r.includes('rug')) out.push('<g><ellipse cx="165" cy="404" rx="88" ry="13" fill="#c2577a"/><ellipse cx="165" cy="404" rx="74" ry="9" fill="none" stroke="#ffd1dc" stroke-width="2.5" stroke-dasharray="6 5"/><ellipse cx="165" cy="404" rx="40" ry="4.5" fill="#e07aa0"/></g>');
+    if (r.includes('fishbowl')) out.push('<g><circle cx="44" cy="96" r="17" fill="#cfefff" opacity=".85" stroke="#9fd3ff" stroke-width="2"/><path d="M28 98 C34 94 54 94 60 98 C58 108 52 113 44 113 C36 113 30 108 28 98 Z" fill="#7cc8f2" opacity=".8"/><g class="fish"><path d="M38 103 C42 98 49 99 51 103 C49 107 42 108 38 103 Z" fill="#ff8c1a"/><path d="M51 103 l5 -4 0 8z" fill="#ff8c1a"/><circle cx="41.5" cy="102.5" r="1" fill="#111"/></g><path d="M34 86 q4 -3 8 -2" stroke="#fff" stroke-width="2" fill="none" opacity=".8"/><rect x="31" y="78" width="26" height="4" rx="2" fill="#9fd3ff"/></g>');
     return out.join('');
   },
   wallColors(s) { const w = s.wall && this.item(s.wall); return w ? w.c : null; },

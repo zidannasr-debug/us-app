@@ -39,9 +39,17 @@ const Parrot = (window.Parrot = {
     await U.setSetting('parrot', JSON.stringify(s));
     return s;
   },
+  COOL: { play: 5 * 60e3, talk: 2 * 60e3, pet: 60e3, dance: 3 * 60e3, toy: 60e3, clean: 10 * 60e3 },
   async act(type, d = {}, extra = {}) {
     await this.load(); const s = this.st, before = this.level();
     if (extra.mutate) extra.mutate(s);
+    // the same quick action can't be repeated for coins: after one, it pays nothing for a while
+    const cool = this.COOL[type]; this.lastTired = 0;
+    if (cool) {
+      s.cd = s.cd || {}; const ck = type + ':' + U.uid, left = (s.cd[ck] || 0) + cool - Date.now();
+      if (left > 0) { d = Object.assign({}, d, { coins: 0, xp: 0, joy: Math.round((d.joy || 0) / 4) }); this.lastTired = left; }
+      else s.cd[ck] = Date.now();
+    }
     let earned = d.coins || 0;
     const tk = { feed: 'feed', treat: 'feed', play: 'play', game: 'game', teach: 'teach', learned: 'teach' }[type];
     if (tk) earned += this.task(s, tk);
@@ -155,6 +163,7 @@ U.screens.parrot = async (v) => {
       <g><rect x="22" y="22" width="128" height="92" rx="8" fill="url(#sky)" stroke="#fff" stroke-width="6"/><path d="M86 22 V114 M22 68 H150" stroke="#fff" stroke-width="4"/>
         ${night ? '<circle cx="118" cy="46" r="11" fill="#fff6cc"/><circle cx="112" cy="42" r="10" fill="#0e1436"/><circle cx="44" cy="40" r="1.5" fill="#fff"/><circle cx="64" cy="54" r="1.2" fill="#fff"/><circle cx="132" cy="88" r="1.3" fill="#fff"/>' : '<circle cx="118" cy="46" r="12" fill="#ffd23f"/><ellipse cx="54" cy="92" rx="18" ry="7" fill="#fff" opacity=".9"/><ellipse cx="66" cy="88" rx="12" ry="7" fill="#fff" opacity=".9"/>'}
         <rect x="14" y="112" width="144" height="10" rx="4" fill="#e9d2b6"/></g>
+      ${Parrot.roomFrontSvg ? Parrot.roomFrontSvg(st) : ''}
       <g><rect x="74" y="214" width="8" height="160" fill="url(#wood)"/><rect x="38" y="210" width="80" height="9" rx="4.5" fill="url(#wood)"/><ellipse cx="78" cy="374" rx="34" ry="6" fill="#7a4a24"/></g>
       <g class="swingg"><path d="M196 0 V150 M172 150 L196 112 L220 150" stroke="#b8925f" stroke-width="2.5" fill="none"/><path d="M164 106 a32 32 0 0 1 64 0" stroke="#e05a47" stroke-width="5" fill="none"/><rect x="166" y="166" width="60" height="7" rx="3.5" fill="url(#wood)"/><path d="M168 166 V150 M224 166 V150" stroke="#b8925f" stroke-width="2.5"/>
         <g class="bell"><path d="M236 112 v14" stroke="#b8925f" stroke-width="2"/><path d="M228 140 q8 -18 16 0 z" fill="#ffd23f" stroke="#c79100" stroke-width="1.5"/><circle cx="236" cy="142" r="2.4" fill="#c79100"/></g></g>
@@ -236,6 +245,7 @@ U.screens.parrot = async (v) => {
     if (Parrot.asleep()) return U.toast(t('prSleeping'));
     await goTo('swing'); room.classList.add('ring'); setTimeout(() => room.classList.remove('ring'), 1600); fx('💗', 5); Parrot.squawk();
     await did('play', { joy: 18, hunger: -3, xp: 8, coins: 3 });
+    if (Parrot.lastTired) bubble(t('prTired').replace('{m}', Math.max(1, Math.ceil(Parrot.lastTired / 60000))));
   };
   $('#aC').onclick = async () => {
     if (Parrot.now(st).clean > 95) return U.toast(t('prAlreadyClean'));
