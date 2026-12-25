@@ -141,11 +141,13 @@ const ParrotGames = (window.ParrotGames = {
     document.body.appendChild(el);
     const cv = el.querySelector('canvas'), dpr = Math.min(2, devicePixelRatio || 1);
     const W = innerWidth, H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; const x = cv.getContext('2d'); x.scale(dpr, dpr);
-    let closed = false; const close = () => { if (closed) return; closed = true; el.remove(); onClose && onClose(); };
-    el.querySelector('#pgx').onclick = close;
-    return { el, cv, x, W, H, close, isClosed: () => closed, score: (n) => (el.querySelector('#pgs').textContent = n), msg: (h2) => (el.querySelector('#pgm').innerHTML = h2) };
+    let closed = false, g = null; const close = () => { if (closed) return; closed = true; el.remove(); onClose && onClose(); };
+    // leaving a game early with ✕ still counts what you scored (and the wish, if it was this game)
+    el.querySelector('#pgx').onclick = () => { if (g && !g._over && g.onQuit) g.onQuit(); close(); };
+    return g = { el, cv, x, W, H, close, isClosed: () => closed, score: (n) => (el.querySelector('#pgs').textContent = n), msg: (h2) => (el.querySelector('#pgm').innerHTML = h2) };
   },
   over(g, score, game, done) {
+    g._over = true;
     const best = (Parrot.st.best[game] || {}), mine = best[U.uid] || 0, theirs = best[U.partner ? U.partner.id : 'x'] || 0;
     const coins = game === 'simon' ? score * 3 : game === 'catch' ? Math.ceil(score / 2) : score * 2;
     g.msg(`<div class="pg-card"><div class="pg-big">${score}</div><div>${score > mine ? '🏆 ' + t('pgNewBest') : `${t('pgBest')}: ${mine}`}</div><div class="muted">${h(U.partnerName())}: ${theirs}${score > theirs && theirs ? ' · ' + t('pgBeat') + ' 😎' : ''}</div><div class="pg-coins">+${coins} 🪙</div><button class="btn" id="pgA">${t('pgAgain')}</button><button class="btn ghost" id="pgB">${t('done')}</button></div>`);
@@ -159,6 +161,7 @@ const ParrotGames = (window.ParrotGames = {
   async flappy(done) {
     const im = await this.img(), g = this.shell(t('game_flappy')), { x, W, H } = g;
     let y = H / 2, vy = 0, pipes = [], score = 0, started = false, dead = false, last = performance.now(), spawn = 0;
+    g.onQuit = () => { if (!dead && score > 0) { dead = true; g._over = true; done(score, score * 2, false); } };
     const gap = Math.max(150, H * 0.26), bx = W * 0.3, size = 54;
     const flap = () => { if (dead) return; if (!started) { started = true; g.msg(''); } vy = -330; Parrot.squawk && (Math.random() < 0.15) && Parrot.squawk(); };
     g.cv.addEventListener('pointerdown', flap);
@@ -193,6 +196,7 @@ const ParrotGames = (window.ParrotGames = {
   async catch(done) {
     const im = await this.img(), g = this.shell(t('game_catch')), { x, W, H } = g;
     let px = W / 2, items = [], score = 0, lives = 3, last = performance.now(), spawn = 0, over = false, tm = 0;
+    g.onQuit = () => { if (!over && score > 0) { over = true; g._over = true; done(score, Math.ceil(score / 2), false); } };
     const KINDS = [['🌰', 1, 0.55], ['🍇', 3, 0.2], ['🥭', 5, 0.08], ['🌶️', -1, 0.17]];
     g.cv.addEventListener('pointermove', (e) => (px = e.clientX)); g.cv.addEventListener('pointerdown', (e) => (px = e.clientX));
     const loop = (now) => {
@@ -236,6 +240,7 @@ const ParrotGames = (window.ParrotGames = {
       setTimeout(() => { pads[i].classList.remove('on'); bird.classList.remove('sing'); setTimeout(r, 110); }, ms);
     });
     let seq = [], pos = 0, listening = false, round = 0;
+    g.onQuit = () => { if (round > 0) { g._over = true; done(round, round * 3, false); } };
     const next = async () => {
       listening = false; round = seq.length; g.score(round); seq.push(Math.floor(Math.random() * 4));
       g.msg(`<div class="pg-hint">${t('pgListen')}</div>`); await new Promise((r) => setTimeout(r, 700));

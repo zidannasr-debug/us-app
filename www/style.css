@@ -546,6 +546,7 @@ body.ludo-on #tabs button.on { color: #8fb8ff; }
 .pr-wish::before, .pr-wish::after { content: ''; position: absolute; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
 .pr-wish::before { width: 10px; height: 10px; bottom: -9px; left: 46%; } .pr-wish::after { width: 6px; height: 6px; bottom: -17px; left: 44%; }
 .pr-wish.nudge { animation: nudge .6s ease-in-out; }
+.pr-wish { cursor: pointer; pointer-events: auto; }
 @keyframes nudge { 25% { transform: translateX(-50%) scale(1.12) rotate(-3deg); } 60% { transform: translateX(-50%) scale(1.05) rotate(3deg); } }
 .pr-bubble { z-index: 4; }
 .pet-btn.big { flex-direction: row; justify-content: center; gap: 8px; font-size: 16px; padding: 12px; background: linear-gradient(135deg, #5e5ce6, #bf5af2); color: #fff; }
