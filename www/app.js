@@ -539,6 +539,7 @@ U.screens.profile = async (v) => {
       <button class="cell" id="wp">${sq('wall', 'indigo')}<span class="grow">${t('wallpaper')}</span>${I('chevron', 18, 'chev')}</button>
       ${localStorage.getItem('us_wall') ? `<button class="cell" id="wpx">${sq('x', 'orange')}<span class="grow">${t('removeWallpaper')}</span></button>` : ''}
     </div>
+    <div class="group"><button class="cell" id="cpw">${sq('lock', 'gray')}<span class="grow">${t('changePw')}</span>${I('chevron', 18, 'chev')}</button></div>
     <div class="group"><button class="cell plain" id="lo" style="justify-content:center;color:var(--red)">${t('logout')}</button></div>`;
   U.fillMedia(v);
   $('#av').onclick = async () => {
@@ -571,6 +572,22 @@ U.screens.profile = async (v) => {
   $('#ouch').onclick = () => ouchSheet();
   $('#thm').onclick = () => U.themeSheet();
   $('#nt').onclick = async () => { if (await U.enablePush()) U.go('profile'); };
+  // change your own password (e.g. after someone else set it up for you)
+  $('#cpw').onclick = () => U.sheet(`<h3>${t('changePw')}</h3>
+      <input id="np1" type="password" autocomplete="new-password" placeholder="${t('newPw')}">
+      <input id="np2" type="password" autocomplete="new-password" placeholder="${t('newPw2')}" style="margin-top:8px">
+      <div id="npe" class="muted" style="color:var(--bad);min-height:20px;margin-top:6px" aria-live="polite"></div>
+      <button class="btn" id="nps">${t('save')}</button>`, (sh, close) => {
+    const e = sh.querySelector('#npe');
+    sh.querySelector('#nps').onclick = async () => {
+      const a = sh.querySelector('#np1').value, b = sh.querySelector('#np2').value;
+      if (a.length < 6) return (e.textContent = t('pwShort'));
+      if (a !== b) return (e.textContent = t('pwNoMatch'));
+      const { error } = await U.sb.auth.updateUser({ password: a });
+      if (error) return (e.textContent = error.message);
+      close(); U.toast(t('pwChanged'));
+    };
+  });
   $('#lo').onclick = async () => { await U.sb.auth.signOut(); localStorage.removeItem('us_pin'); location.reload(); };
 };
 
