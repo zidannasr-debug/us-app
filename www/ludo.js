@@ -29,9 +29,9 @@ const Ludo = (window.Ludo = {
   load() { try { this.st = JSON.parse(localStorage.getItem('us_ludo') || 'null'); } catch (e) {} },
   save() { try { localStorage.setItem('us_ludo', JSON.stringify(this.st)); } catch (e) {} },
   players() { return [U.uid, U.partner ? U.partner.id : 'x'].sort(); }, // seat 0 = red, seat 1 = yellow
-  fresh() {
+  fresh(starter) {
     const [a, b] = this.players();
-    this.st = { v: GameSync.ver(this.st), turn: a, dice: 0, rollV: 0, rolled: false, sixes: 0, tok: { [a]: [-1, -1, -1, -1], [b]: [-1, -1, -1, -1] }, winner: null, last: null, note: '' };
+    this.st = { v: GameSync.ver(this.st), turn: starter || a, dice: 0, rollV: 0, rolled: false, sixes: 0, tok: { [a]: [-1, -1, -1, -1], [b]: [-1, -1, -1, -1] }, winner: null, last: null, note: '' };
     this.save();
   },
   seatOf(uid) { return this.players().indexOf(uid); },
@@ -138,12 +138,14 @@ U.screens.ludo = async (v) => {
     <div class="ludo-board"><svg viewBox="0 0 ${S} ${S}" id="lb">${boardSvg()}<g id="glowL"></g><g id="fx0"></g><g id="toks"></g><g id="fx"></g></svg><div class="ludo-pop" id="pop"></div></div>
     <div class="ludo-bottom">
       <div class="die-wrap" id="dieWrap"><div class="cube" id="cube">${[1, 6, 3, 4, 2, 5].map(face).join('')}</div><div class="die-shadow"></div></div>
-      <div class="ludo-msg"><b id="lmsg"></b><div id="lsub"></div></div>
+      <div class="ludo-msg"><b id="lmsg"></b><div id="lsub"></div></div><button class="ubtn pass hidden" id="lAgain">${t('newGame')}</button>
     </div>
     <div class="ludo-score" id="lsc"></div>`;
   $('#lBack').onclick = () => U.go('games');
   $('#lInv').onclick = () => Games.invite('ludo');
-  $('#lNew').onclick = async () => { if (!(await U.ask(t('newGame') + '؟', t('yes'), false))) return; Ludo.fresh(); U.send('ludo:state', Ludo.st); GameSync.put('ludo', Ludo.st); lastRollV = 0; render(); };
+  const again = () => { const w = Ludo.st.winner; Ludo.fresh(w ? Ludo.other(w) : null); U.send('ludo:state', Ludo.st); GameSync.put('ludo', Ludo.st); lastRollV = 0; render(); }; // who lost starts
+  $('#lNew').onclick = async () => { if (Ludo.st.winner || (await U.ask(t('newGame') + '؟', t('yes'), false))) again(); };
+  $('#lAgain').onclick = () => again();
   $('#dieWrap').onclick = () => roll();
   if (Ludo.st.dice) showDie(Ludo.st.dice, false);
 
@@ -193,7 +195,7 @@ U.screens.ludo = async (v) => {
     else if (myTurn) msg = st.rolled ? (mov.length ? t('pickToken') : t('noMove')) : t('yourRoll');
     else msg = t('theirRoll');
     $('#lmsg').textContent = msg;
-    $('#lsub').textContent = noteText(st);
+    $('#lsub').textContent = st.winner ? '' : noteText(st); $('#lAgain').classList.toggle('hidden', !st.winner);
     const w = $('#dieWrap'); w.classList.toggle('go', myTurn && !st.rolled && !rolling && !busy); w.style.setProperty('--c', LUDO.SEATS[Ludo.seatOf(st.turn)].color);
     Games.scores('ludo').then((s) => { const e = $('#lsc'); if (e) e.innerHTML = `${t('you')} <b>${s.me}</b> <span>·</span> ${h(U.partnerName())} <b>${s.them}</b>`; });
   };

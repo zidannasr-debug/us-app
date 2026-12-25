@@ -89,15 +89,16 @@ const ParrotAdv = (window.ParrotAdv = {
     const A = this.A(c.st), ep = this.current(c.st);
     let el = c.room.querySelector('.adv-ev');
     const waitingOnMe = ep && ep.duo && A.duo[ep.id] && A.duo[ep.id][U.uid] == null && Object.keys(A.duo[ep.id]).length;
-    const show = ep && !Parrot.asleep() && (waitingOnMe || Date.now() > (A.next || 0));
+    const show = ep && !Parrot.asleep() && !(c.away && c.away(true)) && (waitingOnMe || Date.now() > (A.next || 0));
     if (!show) { if (el) el.remove(); return; }
     if (el) return;
     el = document.createElement('button'); el.className = 'adv-ev';
     el.innerHTML = `<span>${waitingOnMe ? '🤝' : '⚡'}</span><b>${waitingOnMe ? t('advYourTurn') : t('advSomething')}</b>`;
-    el.style.top = (30 + Math.random() * 30) + '%';
+    el.style.top = (50 + Math.random() * 10) + '%';
     el.onclick = (e) => { e.stopPropagation(); el.remove(); this.storyCard(this.current(Parrot.st)); };
     c.room.appendChild(el);
-    el.style.left = Math.round(8 + Math.random() * Math.max(0, c.room.clientWidth - el.offsetWidth - 16)) + 'px'; // anywhere that fits in the room
+    const W = c.room.clientWidth, max = Math.max(8, W - el.offsetWidth - 8), min = Math.min(max, W * 0.33); // beside his perch, not over him, and inside the room
+    el.style.left = Math.round(min + Math.random() * (max - min)) + 'px';
   },
 
   // ---------- full-screen layer ----------

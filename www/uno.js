@@ -74,12 +74,14 @@ U.screens.uno = async (v) => {
       <div class="pile discard" id="disc"></div>
       <div class="uno-pop" id="upop"></div>
     </div>
-    <div class="uno-status"><b id="umsg"></b><div class="uno-btns"><button class="ubtn catch hidden" id="uCatch"></button><button class="ubtn pass hidden" id="uPass">${t('unoPass')}</button><button class="ubtn shout hidden" id="uUno">${t('unoCall')}</button></div></div>
+    <div class="uno-status"><b id="umsg"></b><div class="uno-btns"><button class="ubtn catch hidden" id="uCatch"></button><button class="ubtn pass hidden" id="uPass">${t('unoPass')}</button><button class="ubtn shout hidden" id="uUno">${t('unoCall')}</button><button class="ubtn pass hidden" id="uAgain">${t('newGame')}</button></div></div>
     <div class="my-hand" id="mine"></div>
     <div class="ludo-score" id="usc" style="margin-top:6px"></div>`;
   $('#uBack').onclick = () => U.go('games');
   $('#uInv').onclick = () => Games.invite('uno');
-  $('#uNew').onclick = async () => { if (!(await U.ask(t('newGame') + '؟', t('yes'), false))) return; Uno.fresh(Uno.other(Uno.st.turn)); push(); prev = JSON.parse(JSON.stringify(Uno.st)); render(); };
+  const again = () => { Uno.fresh(Uno.other(Uno.st.turn)); push(); prev = JSON.parse(JSON.stringify(Uno.st)); render(); };
+  $('#uNew').onclick = async () => { if (Uno.st.winner || (await U.ask(t('newGame') + '؟', t('yes'), false))) again(); };
+  $('#uAgain').onclick = again;
 
   // ---------- drawing ----------
   const render = (anim) => {
@@ -108,7 +110,7 @@ U.screens.uno = async (v) => {
     else if (myTurn) msg = st.drawn != null ? t('unoDrewPlay') : playable.length ? t('unoYourTurn') : t('unoMustDraw');
     else msg = t('theirRoll');
     $('#umsg').textContent = msg;
-    $('#uPass').classList.toggle('hidden', !(myTurn && st.drawn != null));
+    $('#uPass').classList.toggle('hidden', !(myTurn && st.drawn != null)); $('#uAgain').classList.toggle('hidden', !st.winner);
     $('#uUno').classList.toggle('hidden', !(myTurn && hand.length === 2 && playable.length && !st.uno[me]));
     $('#uCatch').classList.toggle('hidden', !(st.uncalled === them && !st.winner));
     $('#uCatch').textContent = t('unoCatch');

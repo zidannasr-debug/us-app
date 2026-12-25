@@ -74,7 +74,7 @@ U.screens.xo = async (v) => {
     const msg = w ? (w.s === 'draw' ? t('draw') : w.s === mySym ? t('youWin') : t('youLose')) : st.turn === U.uid ? t('yourTurn') : t('theirTurn');
     v.innerHTML = `${U.title(t('xo'), 'games')}<div id="sc"></div><div class="center" style="font-size:18px;margin-top:12px"><b>${msg}</b> <span class="muted">(${t('you')}: ${mySym})</span></div>
       <div class="xo">${st.b.map((c, i) => `<button data-i="${i}" class="${w && w.l.includes(i) ? 'win' : ''}" style="color:${c === 'X' ? 'var(--blue)' : 'var(--pink)'}">${c}</button>`).join('')}</div>
-      <div class="row"><button class="btn ghost" id="ng">${t('newGame')}</button><button class="btn ghost" id="iv">${t('invite')}</button></div>`;
+      <div class="row pair"><button class="btn ghost" id="ng">${t('newGame')}</button><button class="btn ghost" id="iv">${t('invite')}</button></div>`;
     Games.card($('#sc', v), 'xo');
     $$('.xo button', v).forEach((b) => (b.onclick = () => {
       const i = +b.dataset.i;
@@ -114,7 +114,7 @@ U.screens.rps = async (v) => {
     }
     v.innerHTML = `${U.title(t('rps'), 'games')}<div id="sc"></div><div class="center" style="font-size:18px;margin-top:14px"><b>${msg}</b></div>${res}
       ${!theirs ? `<div class="rps">${Object.entries(P).map(([k, [e]]) => `<button data-k="${k}" class="${mine === k ? 'sel' : ''}">${e}</button>`).join('')}</div>` : ''}
-      <div class="row" style="margin-top:12px"><button class="btn ghost" id="ng">${t('newGame')}</button><button class="btn ghost" id="iv">${t('invite')}</button></div>`;
+      <div class="row pair" style="margin-top:12px"><button class="btn ghost" id="ng">${t('newGame')}</button><button class="btn ghost" id="iv">${t('invite')}</button></div>`;
     Games.card($('#sc', v), 'rps');
     $$('.rps button', v).forEach((b) => (b.onclick = () => { if (mine) return; mine = b.dataset.k; U.send('rps:ready'); if (theirReady) U.send('rps:reveal', { k: mine }); draw(); }));
     $('#ng').onclick = () => { reset(); U.send('rps:new'); draw(); };

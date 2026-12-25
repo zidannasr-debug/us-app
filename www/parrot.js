@@ -230,21 +230,22 @@ U.screens.parrot = async (v) => {
   // ---------- the room ----------
   const SPOTS = { perch: [78, 214], swing: [196, 168], bowl: [290, 352], water: [236, 356], ladder: [322, 246], floor: [150, 392], sill: [86, 112] };
   const drawRoom = () => {
-    const night = Parrot.asleep(), dirty = Parrot.now(st).clean < 40, wc = Parrot.wallColors(st) || ['#fff4e6', '#f9dcc0'];
-    $('#rbg').innerHTML = `<defs><linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${night ? '#2b3150' : wc[0]}"/><stop offset="1" stop-color="${night ? '#1c2036' : wc[1]}"/></linearGradient>
-        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${night ? '#0b1030' : '#7ec8ff'}"/><stop offset="1" stop-color="${night ? '#27305a' : '#c9ecff'}"/></linearGradient>
-        <linearGradient id="wood" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a86a3d"/><stop offset="1" stop-color="#8a5329"/></linearGradient></defs>
-      <rect width="360" height="420" fill="url(#wall)"/>
+    const night = Parrot.asleep(), hr = Parrot.cairo().getUTCHours(), dark = night || hr >= 18 || hr < 6; // the sky gets dark before he goes to sleep
+    const dirty = Parrot.now(st).clean < 40, wc = Parrot.wallColors(st) || ['#fff4e6', '#f9dcc0'];
+    $('#rbg').innerHTML = `<defs><linearGradient id="kr-wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${night ? '#2b3150' : wc[0]}"/><stop offset="1" stop-color="${night ? '#1c2036' : wc[1]}"/></linearGradient>
+        <linearGradient id="kr-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${dark ? '#0b1030' : '#7ec8ff'}"/><stop offset="1" stop-color="${dark ? '#27305a' : '#c9ecff'}"/></linearGradient>
+        <linearGradient id="kr-wood" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a86a3d"/><stop offset="1" stop-color="#8a5329"/></linearGradient></defs>
+      <rect width="360" height="420" fill="url(#kr-wall)"/>
       ${Parrot.roomSvg(st)}
       <rect y="372" width="360" height="48" fill="${night ? '#3a2c26' : '#c99a6b'}"/><path d="M0 372 H360" stroke="${night ? '#2a1f1a' : '#a87b50'}" stroke-width="3"/>
-      <g><rect x="22" y="22" width="128" height="92" rx="8" fill="url(#sky)" stroke="#fff" stroke-width="6"/><path d="M86 22 V114 M22 68 H150" stroke="#fff" stroke-width="4"/>
-        ${night ? '<circle cx="118" cy="46" r="11" fill="#fff6cc"/><circle cx="112" cy="42" r="10" fill="#0e1436"/><circle cx="44" cy="40" r="1.5" fill="#fff"/><circle cx="64" cy="54" r="1.2" fill="#fff"/><circle cx="132" cy="88" r="1.3" fill="#fff"/>' : '<circle cx="118" cy="46" r="12" fill="#ffd23f"/><ellipse cx="54" cy="92" rx="18" ry="7" fill="#fff" opacity=".9"/><ellipse cx="66" cy="88" rx="12" ry="7" fill="#fff" opacity=".9"/>'}
+      <g><rect x="22" y="22" width="128" height="92" rx="8" fill="url(#kr-sky)" stroke="#fff" stroke-width="6"/><path d="M86 22 V114 M22 68 H150" stroke="#fff" stroke-width="4"/>
+        ${dark ? '<circle cx="118" cy="46" r="11" fill="#fff6cc"/><circle cx="112" cy="42" r="10" fill="#0e1436"/><circle cx="44" cy="40" r="1.5" fill="#fff"/><circle cx="64" cy="54" r="1.2" fill="#fff"/><circle cx="132" cy="88" r="1.3" fill="#fff"/>' : '<circle cx="118" cy="46" r="12" fill="#ffd23f"/><ellipse cx="54" cy="92" rx="18" ry="7" fill="#fff" opacity=".9"/><ellipse cx="66" cy="88" rx="12" ry="7" fill="#fff" opacity=".9"/>'}
         <rect x="14" y="112" width="144" height="10" rx="4" fill="#e9d2b6"/></g>
       ${Parrot.roomFrontSvg ? Parrot.roomFrontSvg(st) : ''}
-      <g><rect x="74" y="214" width="8" height="160" fill="url(#wood)"/><rect x="38" y="210" width="80" height="9" rx="4.5" fill="url(#wood)"/><ellipse cx="78" cy="374" rx="34" ry="6" fill="#7a4a24"/></g>
-      <g class="swingg"><path d="M196 0 V150 M172 150 L196 112 L220 150" stroke="#b8925f" stroke-width="2.5" fill="none"/><path d="M164 106 a32 32 0 0 1 64 0" stroke="#e05a47" stroke-width="5" fill="none"/><rect x="166" y="166" width="60" height="7" rx="3.5" fill="url(#wood)"/><path d="M168 166 V150 M224 166 V150" stroke="#b8925f" stroke-width="2.5"/>
+      <g><rect x="74" y="214" width="8" height="160" fill="url(#kr-wood)"/><rect x="38" y="210" width="80" height="9" rx="4.5" fill="url(#kr-wood)"/><ellipse cx="78" cy="374" rx="34" ry="6" fill="#7a4a24"/></g>
+      <g class="swingg"><path d="M196 0 V150 M172 150 L196 112 L220 150" stroke="#b8925f" stroke-width="2.5" fill="none"/><path d="M164 106 a32 32 0 0 1 64 0" stroke="#e05a47" stroke-width="5" fill="none"/><rect x="166" y="166" width="60" height="7" rx="3.5" fill="url(#kr-wood)"/><path d="M168 166 V150 M224 166 V150" stroke="#b8925f" stroke-width="2.5"/>
         <g class="bell"><path d="M236 112 v14" stroke="#b8925f" stroke-width="2"/><path d="M228 140 q8 -18 16 0 z" fill="#ffd23f" stroke="#c79100" stroke-width="1.5"/><circle cx="236" cy="142" r="2.4" fill="#c79100"/></g></g>
-      <g><path d="M308 200 V372 M336 200 V372" stroke="url(#wood)" stroke-width="6"/>${[220, 248, 276, 304, 332, 360].map((y) => `<path d="M308 ${y} H336" stroke="#8a5329" stroke-width="5" stroke-linecap="round"/>`).join('')}</g>
+      <g><path d="M308 200 V372 M336 200 V372" stroke="url(#kr-wood)" stroke-width="6"/>${[220, 248, 276, 304, 332, 360].map((y) => `<path d="M308 ${y} H336" stroke="#8a5329" stroke-width="5" stroke-linecap="round"/>`).join('')}</g>
       <g><ellipse cx="236" cy="372" rx="26" ry="7" fill="#4d9dff"/><path d="M210 362 h52 l-6 12 h-40 z" fill="#4d9dff"/><ellipse cx="236" cy="363" rx="24" ry="4" fill="#bfe3ff"/></g>
       <g><path d="M262 360 h56 l-7 14 h-42 z" fill="#ff9f0a"/><ellipse cx="290" cy="360" rx="28" ry="5" fill="#ffc46b"/>${Parrot.now(st).hunger > 30 ? '<circle cx="280" cy="357" r="3" fill="#a0642c"/><circle cx="290" cy="355" r="3" fill="#c88a4a"/><circle cx="299" cy="357" r="3" fill="#a0642c"/><circle cx="286" cy="358" r="2.5" fill="#e1b07a"/>' : ''}</g>
       ${dirty ? '<g fill="#8b8f95" opacity=".7"><ellipse cx="120" cy="392" rx="4" ry="2.5"/><ellipse cx="190" cy="400" rx="3" ry="2"/><ellipse cx="60" cy="398" rx="3.5" ry="2"/><ellipse cx="160" cy="384" rx="2.5" ry="1.8"/></g><text x="104" y="385" font-size="10" opacity=".6">〰</text>' : ''}
@@ -266,7 +267,14 @@ U.screens.parrot = async (v) => {
     an.onfinish = () => { spot = s; place(s); bird.classList.remove('flying', 'walking'); res(); };
   });
   // keep the thought and speech bubbles inside the room
-  const fitBubbles = () => { const rr = room.getBoundingClientRect(); ['#wish', '#bub'].forEach((q) => { const el = $(q); if (!el || el.classList.contains('hidden')) return; el.style.marginLeft = '0px'; const r = el.getBoundingClientRect(); let dx = 0; if (r.left < rr.left + 6) dx = rr.left + 6 - r.left; if (r.right > rr.right - 6) dx = rr.right - 6 - r.right; el.style.marginLeft = dx + 'px'; }); };
+  const fitBubbles = () => {
+    const rr = room.getBoundingClientRect(), b = bird.getBoundingClientRect(), x = b.left + b.width / 2;
+    [['#wish', 1, 4], ['#bub', 0.92, 0]].forEach(([q, up, gap]) => { // where each one hangs over him: see .pr-wish and .pr-bubble
+      const el = $(q); if (!el || el.classList.contains('hidden')) return;
+      const w = el.offsetWidth / 2, over = rr.left + 6 - (x - w), out = rr.right - 6 - (x + w), high = rr.top + 6 - (b.bottom - b.height * up - gap - el.offsetHeight);
+      el.style.translate = `${over > 0 ? over : out < 0 ? out : 0}px ${Math.max(0, high)}px`;
+    });
+  };
   const bubble = (txt, ms = 2200) => { const b = $('#bub'); if (!b) return; b.textContent = txt; b.classList.remove('hidden'); fitBubbles(); clearTimeout(b._t); b._t = setTimeout(() => b.classList.add('hidden'), ms); };
   const fx = (emoji, n = 5) => { const f = $('#rfx'); if (!f) return; const r = bird.getBoundingClientRect(), rr = room.getBoundingClientRect(); for (let i = 0; i < n; i++) { const s = document.createElement('span'); s.textContent = emoji; s.style.left = r.left - rr.left + r.width * (0.2 + Math.random() * 0.6) + 'px'; s.style.top = r.top - rr.top + r.height * 0.3 + 'px'; s.style.animationDelay = i * 0.08 + 's'; f.appendChild(s); setTimeout(() => s.remove(), 1700); } };
   const pose = (cls, ms = 1200) => { bird.classList.add(cls); setTimeout(() => bird.classList.remove(cls), ms); };
@@ -617,5 +625,5 @@ U.screens.parrot = async (v) => {
   U.onLeave(() => { alive = false; Parrot.ctx = null; try { Parrot._ra && Parrot._ra.pause(); window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {} $$('.pg-shell, .adv-layer').forEach((x) => x.remove()); if (window.ParrotMore) ParrotMore.leave(); if (window.ParrotToys) ParrotToys.leave(); if (window.ParrotAdv) ParrotAdv.leave(); clearInterval(iv); removeEventListener('resize', onResize); U.off('db:settings', onSet); U.off('presence', onPres); stopTalk(); });
   Parrot.ctx = { talk, bubble, pose, fx, goTo, did, panels, drawRoom, refreshBird, place, bird, room, v, spots: SPOTS, away, face: (d) => { facing = d; const p = bird.querySelector('.parrot'); if (p) p.style.transform = `scaleX(${d})`; }, get st() { return st; }, set st(x) { st = x; }, spot: () => spot, alive: () => alive };
   if (window.ParrotToys) ParrotToys.mount(Parrot.ctx);
-  drawRoom(); panels(); requestAnimationFrame(() => { place(spot); setTimeout(life, 2500); if (window.ParrotMore) ParrotMore.onScreen(Parrot.ctx); if (window.ParrotAdv) ParrotAdv.onScreen(Parrot.ctx); });
+  drawRoom(); panels(); requestAnimationFrame(() => { if (!alive) return; place(spot); setTimeout(life, 2500); if (window.ParrotMore) ParrotMore.onScreen(Parrot.ctx); if (window.ParrotAdv) ParrotAdv.onScreen(Parrot.ctx); });
 };

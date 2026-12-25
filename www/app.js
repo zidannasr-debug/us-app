@@ -407,6 +407,14 @@ const U = (window.U = {
       el.removeAttribute('data-media');
     }));
   },
+  async copy(text) {
+    let ok = true;
+    try { await navigator.clipboard.writeText(text); } catch (e) { // not allowed or not there: the old way
+      const a = document.createElement('textarea'); a.value = text; a.setAttribute('readonly', ''); a.style.cssText = 'position:fixed;top:0;opacity:0;font-size:16px'; document.body.appendChild(a); a.select(); a.setSelectionRange(0, text.length);
+      try { ok = document.execCommand('copy'); } catch (x) { ok = false; } a.remove();
+    }
+    this.toast(ok ? '✓' : t('error'));
+  },
   // shrink photos before upload so the free space lasts
   async compress(file, max = 1600, q = 0.8) {
     const img = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => null);

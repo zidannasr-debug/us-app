@@ -45,7 +45,7 @@ U.screens.walkie = async (v) => {
   const list = () => {
     const el = $('#wkl2'); if (!el) return;
     el.classList.toggle('hidden', !Walkie.log.length); $('#wkh').classList.toggle('hidden', !Walkie.log.length);
-    el.innerHTML = Walkie.log.map((x, i) => `<button class="cell plain wk-item ${Walkie.playing === x.at ? 'now' : ''}" data-i="${i}"><span class="wk-ic sm">${Walkie.playing === x.at ? '🔊' : '▶︎'}</span><span class="grow">${x.by === U.uid ? t('you') : h(U.partnerName())} <span class="muted">· ${nTxt(x.dur, 'sec')}</span></span><span class="muted">${U.ago(x.at)}</span></button>`).join('');
+    el.innerHTML = Walkie.log.map((x, i) => `<button class="cell plain wk-item ${Walkie.playing === x.at ? 'now' : ''}" data-i="${i}"><span class="wk-ic sm">${Walkie.playing === x.at ? '🔊' : '▶︎'}</span><span class="grow"><bdi>${x.by === U.uid ? t('you') : h(U.partnerName())}</bdi> <span class="muted">· ${nTxt(x.dur, 'sec')}</span></span><span class="muted">${U.ago(x.at)}</span></button>`).join('');
     $$('.wk-item', el).forEach((b) => (b.onclick = () => Walkie.play(Walkie.log[+b.dataset.i], false)));
   };
   status(); list(); await Walkie.loadLog(); if (!v.isConnected) return; status(); list();
@@ -63,8 +63,8 @@ U.screens.walkie = async (v) => {
       rec.ondataavailable = (ev) => ev.data.size && chunks.push(ev.data);
       rec.onstop = () => send(mime);
       rec.start(); t0 = Date.now(); Walkie.chirp(true); U.haptic('light');
-      btn.classList.add('on'); $('#wkl').textContent = '0s';
-      tick = setInterval(() => { const l = $('#wkl'); if (l) l.textContent = Math.floor((Date.now() - t0) / 1000) + 's'; }, 250);
+      btn.classList.add('on'); $('#wkl').textContent = '0:00';
+      tick = setInterval(() => { const l = $('#wkl'); if (l) l.textContent = '0:' + String(Math.min(59, Math.floor((Date.now() - t0) / 1000))).padStart(2, '0'); }, 250);
       maxT = setTimeout(stop, 60000);
     } catch (err) { U.toast(U.micErr(err), 3500); } finally { opening = false; }
   };

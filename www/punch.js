@@ -29,7 +29,7 @@ const Punch = (window.Punch = {
     const W = () => canvas.clientWidth, H = () => canvas.clientHeight;
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     r.setPixelRatio(Math.min(2, devicePixelRatio));
-    r.shadowMap.enabled = true;
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
     const scene = new THREE.Scene();
     const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
     cam.position.set(0, 2.6, 13.5);
@@ -40,9 +40,9 @@ const Punch = (window.Punch = {
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0x8888aa, 0.9));
     const sun = new THREE.DirectionalLight(0xffffff, 0.9);
-    sun.position.set(3, 8, 6); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+    sun.position.set(1.6, 9, 4.5); sun.castShadow = true; sun.shadow.radius = 5; sun.shadow.mapSize.set(1024, 1024);
     scene.add(sun);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.ShadowMaterial({ opacity: 0.25 }));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.ShadowMaterial({ opacity: 0.18 }));
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
     // ---- the figure, standing on a weighted base so it rocks back after each hit ----
@@ -286,6 +286,7 @@ const Punch = (window.Punch = {
       const rect = canvas.getBoundingClientRect();
       m.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       ray.setFromCamera(m, cam);
+      this.throwGlove(e.clientX, e.clientY);
       const hit = ray.intersectObjects(hittable, false)[0];
       if (!hit) return;
       const now = performance.now();
@@ -337,12 +338,15 @@ const Punch = (window.Punch = {
       r.render(scene, cam);
     };
     raf = requestAnimationFrame(loop);
-    U.onLeave(() => { cancelAnimationFrame(raf); ro.disconnect(); canvas.removeEventListener('pointerdown', onDown); r.dispose(); r.forceContextLoss(); });
+    U.onLeave(() => { cancelAnimationFrame(raf); ro.disconnect(); canvas.removeEventListener('pointerdown', onDown); this.dropTex(); r.dispose(); r.forceContextLoss(); });
+    this.gloves();
     Punch._dbg = { cam, scene, r, headG, fig };
     this.ui();
   },
 
+  // a flying word or emoji as a picture, drawn once and used again (a new one for every hit would fill the phone's memory)
   textTex(txt, size, bold) {
+    const all = (this._tex = this._tex || {}), k = `${txt}|${size}|${bold ? 1 : 0}`; if (all[k]) return all[k];
     const c = document.createElement('canvas'); c.width = size; c.height = bold ? size / 2 : size;
     const x = c.getContext('2d'); x.textAlign = 'center'; x.textBaseline = 'middle';
     if (bold) {
@@ -352,8 +356,9 @@ const Punch = (window.Punch = {
       x.lineWidth = fs * 0.13; x.strokeStyle = '#1c1c1e'; x.strokeText(txt, size / 2, size / 4);
       x.fillStyle = '#ffd60a'; x.fillText(txt, size / 2, size / 4);
     } else { x.font = `${size * 0.75}px sans-serif`; x.fillText(txt, size / 2, size / 2 + size * 0.05); }
-    const tex = new THREE.CanvasTexture(c); return tex;
+    return (all[k] = new THREE.CanvasTexture(c));
   },
+  dropTex() { Object.values(this._tex || {}).forEach((x) => x.dispose()); this._tex = null; }, // on leaving the page
 
   // the partner's own recorded 'ouch' sounds, decoded once per visit
   async loadVoices() {

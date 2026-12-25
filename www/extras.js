@@ -15,16 +15,16 @@ const Extras = (window.Extras = {
     // Egypt is to the east: draw Algeria on the left, Egypt on the right whatever the language
     const westA = a.lon < b.lon;
     const L = westA ? { n: nm(ca, a), who: a } : { n: nm(cb, b), who: b }, R = westA ? { n: nm(cb, b), who: b } : { n: nm(ca, a), who: a };
-    const x = 30 + 240 * (westA ? prog : 1 - prog), y = 70 - Math.sin(Math.PI * (x - 30) / 240) * 45;
-    const ang = westA ? 0 : 180;
+    // the plane sits exactly on the curve and points along it; the two cities stay far enough from the edges for long names
+    const k = westA ? prog : 1 - prog, x = 50 + 200 * k, y = 70 - 180 * k * (1 - k), ang = (Math.atan2(-180 * (1 - 2 * k), 200) * 180) / Math.PI + (westA ? 0 : 180);
     el.innerHTML = `<div class="row"><span class="counter grow"><span class="lbl">${t('distance')}</span></span></div><div class="counter"><span class="big">${d.toLocaleString('en-US')}</span> <span class="muted">${t('km')}</span></div>
       <svg viewBox="0 0 300 100" style="width:100%;height:auto;margin-top:6px" dir="ltr">
-        <path d="M30 70 Q150 -20 270 70" stroke="var(--muted2)" stroke-width="1.5" stroke-dasharray="3 5" fill="none"/>
-        <path d="M30 70 Q150 -20 270 70" stroke="var(--blue)" stroke-width="2" fill="none" pathLength="1" stroke-dasharray="${westA ? prog : 0} 1" ${westA ? '' : `stroke-dashoffset="${-(1 - prog)}"`}/>
-        <circle cx="30" cy="70" r="5" fill="var(--pink)"/><circle cx="270" cy="70" r="5" fill="var(--blue)"/>
-        <text x="30" y="92" fill="var(--muted)" font-size="11" text-anchor="middle">${h(L.n)}</text>
-        <text x="270" y="92" fill="var(--muted)" font-size="11" text-anchor="middle">${h(R.n)}</text>
-        <g transform="translate(${x} ${y}) rotate(${ang + (westA ? 1 : -1) * -20}) translate(-11 -11)" color="var(--blue)"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M21.5 12 3 4.5 6.5 12 3 19.5z" fill="currentColor"/></svg></g>
+        <path d="M50 70 Q150 -20 250 70" stroke="var(--muted2)" stroke-width="1.5" stroke-dasharray="3 5" fill="none"/>
+        <path d="M50 70 Q150 -20 250 70" stroke="var(--blue)" stroke-width="2" fill="none" pathLength="1" stroke-dasharray="${westA ? prog : 0} 1" ${westA ? '' : `stroke-dashoffset="${-(1 - prog)}"`}/>
+        <circle cx="50" cy="70" r="5" fill="var(--pink)"/><circle cx="250" cy="70" r="5" fill="var(--blue)"/>
+        <text x="50" y="92" fill="var(--muted)" font-size="11" text-anchor="middle">${h(L.n)}</text>
+        <text x="250" y="92" fill="var(--muted)" font-size="11" text-anchor="middle">${h(R.n)}</text>
+        <g transform="translate(${x} ${y}) rotate(${ang.toFixed(1)}) translate(-11 -11)" color="var(--blue)"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M21.5 12 3 4.5 6.5 12 3 19.5z" fill="currentColor"/></svg></g>
       </svg>`;
   },
 
@@ -142,14 +142,14 @@ U.screens.star = (v) => {
     const pos = info(); if (!pos) return;
     if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) { try { if ((await DeviceOrientationEvent.requestPermission()) !== 'granted') return; } catch (e) { return; } }
     if (handler) return;
-    $('#point').innerHTML = `<div class="arrow" id="arw">${I('up', 80)}</div><div id="aim" class="muted">${t('starPoint')}</div>`;
-    const me = U.me, was = { ok: false };
+    $('#point').innerHTML = `<div class="arrow" id="arw"><svg viewBox="0 0 24 24" width="84" height="84" aria-hidden="true"><path d="M12 2 19.5 20.5 12 16.4 4.5 20.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg></div><div id="aim" class="muted">${t('starPoint')}</div>`;
+    const me = U.me, was = { ok: false, a: 0 };
     handler = (e) => {
       const heading = e.webkitCompassHeading != null ? e.webkitCompassHeading : 360 - (e.alpha || 0);
       const p = altAz(s.raDeg, s.decDeg, me.lat, me.lon, new Date());
       const tilt = Math.max(-90, Math.min(90, (e.beta || 0) - 90)); // phone held up: beta≈90 → looking at horizon
       const dAz = ((p.az - heading + 540) % 360) - 180, dAlt = p.alt - tilt;
-      const ang = Math.atan2(dAz, dAlt) * 180 / Math.PI;
+      let ang = Math.atan2(dAz, dAlt) * 180 / Math.PI; ang += 360 * Math.round((was.a - ang) / 360); was.a = ang; // turn the short way round
       const a = $('#arw'); if (a) a.style.transform = `rotate(${ang}deg)`;
       const ok = Math.abs(dAz) < 10 && Math.abs(dAlt) < 10;
       const aim = $('#aim'); if (aim) aim.textContent = ok ? t('starFound') : t('starPoint');

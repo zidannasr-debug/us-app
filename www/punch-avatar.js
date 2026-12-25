@@ -28,7 +28,7 @@ Object.assign(Punch, {
     const state = { ready: false };
     let raf;
     this.gloves();
-    U.onLeave(() => { cancelAnimationFrame(raf); ro.disconnect(); canvas.removeEventListener('pointerdown', onDown); r.dispose(); r.forceContextLoss(); });
+    U.onLeave(() => { cancelAnimationFrame(raf); ro.disconnect(); canvas.removeEventListener('pointerdown', onDown); this.dropTex(); r.dispose(); r.forceContextLoss(); });
 
     // ---- springs on bones, rotating in world axes on top of the rest pose ----
     const springs = [];

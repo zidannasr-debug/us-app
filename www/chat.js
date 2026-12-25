@@ -433,7 +433,7 @@ const Chat = (window.Chat = {
         close();
         const a = b.dataset.a;
         if (a === 'reply') this.setReply(id);
-        if (a === 'copy') navigator.clipboard.writeText(m.body).then(() => U.toast('✓'));
+        if (a === 'copy') U.copy(m.body);
         if (a === 'pin') { const { error } = await U.sb.from('messages').update({ pinned: !m.pinned }).eq('id', id); if (error) U.toast(t('offline')); }
         if (a === 'view') this.viewImage(m.body);
         if (a === 'del' && (await U.askDel())) {
@@ -452,18 +452,18 @@ const Chat = (window.Chat = {
   },
   showPins() {
     const pins = this.pins;
-    U.sheet(`<h3>${t('pinned')}</h3><div class="menu">${pins.map((m) => `<button data-id="${m.id}">${h(this.preview(m))}<div class="muted">${U.fmtDate(m.created_at)}</div></button>`).join('')}</div>`, (s, close) => {
+    U.sheet(`<h3>${t('pinned')}</h3><div class="menu two">${pins.map((m) => `<button data-id="${m.id}">${h(this.preview(m))}<div class="muted">${U.fmtDate(m.created_at)}</div></button>`).join('')}</div>`, (s, close) => {
       $$('[data-id]', s).forEach((b) => (b.onclick = () => { close(); this.jump(+b.dataset.id); }));
     });
   },
   search() {
-    U.sheet(`<input id="sq" placeholder="${t('search')}" style="background:var(--fill)"><div id="sr" class="menu" style="margin-top:12px"></div>`, (s, close) => {
+    U.sheet(`<input id="sq" placeholder="${t('search')}" style="background:var(--fill)"><div id="sr" class="menu two" style="margin-top:12px"></div>`, (s, close) => {
       const q = $('#sq', s); q.focus();
       let tm;
       q.oninput = () => { clearTimeout(tm); tm = setTimeout(async () => {
         const v = q.value.trim(); if (v.length < 2) return ($('#sr', s).innerHTML = '');
         const { data } = await U.sb.from('messages').select('id, body, created_at, sender').eq('kind', 'text').eq('deleted', false).ilike('body', `%${v}%`).order('created_at', { ascending: false }).limit(40);
-        $('#sr', s).innerHTML = (data || []).length ? data.map((m) => `<button data-id="${m.id}" data-at="${m.created_at}">${h(m.body.slice(0, 120))}<div class="muted">${m.sender === U.uid ? t('you') : h(U.partnerName())} · ${U.fmtDate(m.created_at)}</div></button>`).join('') : `<div class="muted center">${t('noResults')}</div>`;
+        $('#sr', s).innerHTML = (data || []).length ? data.map((m) => `<button data-id="${m.id}" data-at="${m.created_at}">${h(m.body.slice(0, 120))}<div class="muted"><bdi>${m.sender === U.uid ? t('you') : h(U.partnerName())}</bdi> · ${U.fmtDate(m.created_at)}</div></button>`).join('') : `<div class="muted center">${t('noResults')}</div>`;
         $$('[data-id]', s).forEach((b) => (b.onclick = async () => {
           close(); this.goTo(+b.dataset.id, b.dataset.at);
         }));

@@ -130,7 +130,7 @@ const ParrotMore = (window.ParrotMore = {
   // ---------- trips ----------
   sync() {
     const c = this.ctx; if (!c) return; this.syncExtras(); const tr = c.st.trip, away = tr && Date.now() < tr.until;
-    c.bird.classList.toggle('pm-gone', !!away);
+    c.bird.classList.toggle('pm-gone', !!away); if (window.ParrotAdv) ParrotAdv.syncEvent();
     let ban = c.room.querySelector('.pm-trip');
     if (away) {
       if (!ban) { ban = document.createElement('div'); ban.className = 'pm-trip'; c.room.appendChild(ban); }
@@ -181,7 +181,8 @@ const ParrotMore = (window.ParrotMore = {
     const c = this.ctx; if (!c || c.away()) return;
     try {
       const rr = c.room.getBoundingClientRect(), br = c.bird.getBoundingClientRect(), k = 360 / rr.width;
-      const bx = (br.left - rr.left) * k, by = (br.top - rr.top) * k, bw = br.width * k, sc = bw / 120;
+      // the room on the screen is taller than in the photo: put his feet on the same spot
+      const feet = br.height * 0.86, bx = (br.left - rr.left) * k, by = ((br.top - rr.top + feet) * 420) / rr.height - feet * k, bw = br.width * k, sc = bw / 120;
       const flip = (c.bird.querySelector('.parrot').style.transform || '').includes('-1');
       let bsvg = Parrot.svg('', c.st.wear).replace(/<g class="zz">[\s\S]*?<\/g>/, '').replace('<path class="lid"', '<path class="lid" opacity="0"');
       bsvg = bsvg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
