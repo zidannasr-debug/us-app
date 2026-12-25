@@ -39,6 +39,12 @@ Object.assign(Parrot, {
     { id: 'wall_blue', kind: 'wall', e: '🟦', price: 50, c: ['#e8f3ff', '#c8e1ff'] },
     { id: 'wall_pink', kind: 'wall', e: '🩷', price: 50, c: ['#fff0f6', '#ffd3e6'] },
     { id: 'wall_mint', kind: 'wall', e: '🟩', price: 50, c: ['#eefcf4', '#c9f2dc'] },
+    // won only in the adventure, one per world
+    { id: 'explorer', kind: 'wear', slot: 'head', e: '🧭', price: 0, adv: true },
+    { id: 'shemagh', kind: 'wear', slot: 'neck', e: '🏜️', price: 0, adv: true },
+    { id: 'goggles', kind: 'wear', slot: 'face', e: '🤿', price: 0, adv: true },
+    { id: 'icecrown', kind: 'wear', slot: 'head', e: '❄️', price: 0, adv: true },
+    { id: 'spacehelm', kind: 'wear', slot: 'head', e: '🚀', price: 0, adv: true },
     { id: 'wall_lav', kind: 'wall', e: '🟪', price: 60, c: ['#f6f1ff', '#ddd0ff'] },
     { id: 'wall_sun', kind: 'wall', e: '🟧', price: 60, c: ['#fff7e8', '#ffd9a8'] },
     { id: 'wall_night', kind: 'wall', e: '🌌', price: 120, c: ['#1d2346', '#3a4688'] },
@@ -92,6 +98,11 @@ Object.assign(Parrot, {
     if (wear.face === 'glasses') p.push('<g class="acc"><rect x="73.5" y="30" width="15" height="9" rx="3.5" fill="#111" opacity=".92"/><path d="M73.5 33 L60 31" stroke="#111" stroke-width="2"/><path d="M76 32 l4 0" stroke="#fff" stroke-width="1.2" opacity=".6"/></g>');
     if (wear.neck === 'bow') p.push('<g class="acc"><path d="M66 60 L56 54 L56 66 Z M66 60 L76 54 L76 66 Z" fill="#ff3b30"/><circle cx="66" cy="60" r="3" fill="#c22a33"/></g>');
     if (wear.neck === 'scarf') p.push('<g class="acc"><path d="M50 54 q18 10 36 0 l0 7 q-18 10 -36 0z" fill="#ff5a5f"/><path d="M56 59 v6 M64 61 v7 M72 61 v7 M80 58 v6" stroke="#fff" stroke-width="2" opacity=".7"/><path d="M76 62 l6 18 l-7 1 l-4 -16z" fill="#ff5a5f"/></g>');
+    if (wear.head === 'explorer') p.push('<g class="acc"><ellipse cx="70" cy="20" rx="27" ry="5" fill="#c9a66b"/><path d="M53 20 C53 4 87 4 87 20 Z" fill="#e0c48c"/><path d="M53 16 H87" stroke="#7a5a2f" stroke-width="3.5"/></g>');
+    if (wear.head === 'icecrown') p.push('<g class="acc"><path d="M53 21 L55 6 L61 14 L66 0 L71 12 L77 -1 L80 13 L86 5 L87 21 Z" fill="#c8f0ff" stroke="#5ac8fa" stroke-width="1.5" stroke-linejoin="round"/><circle cx="70" cy="16" r="2.4" fill="#5ac8fa"/></g>');
+    if (wear.head === 'spacehelm') p.push('<g class="acc"><circle cx="72" cy="36" r="29" fill="rgba(190,230,255,.28)" stroke="#e6edf5" stroke-width="4"/><path d="M52 22 C58 12 70 9 80 11" stroke="#fff" stroke-width="3" fill="none" opacity=".8"/><rect x="58" y="60" width="28" height="7" rx="3" fill="#c9d1db"/></g>');
+    if (wear.face === 'goggles') p.push('<g class="acc"><rect x="71" y="28" width="19" height="13" rx="5" fill="rgba(90,200,250,.55)" stroke="#1f6fbf" stroke-width="2.5"/><path d="M71 33 L56 30" stroke="#1f6fbf" stroke-width="3"/><path d="M75 31 l4 -1" stroke="#fff" stroke-width="1.5"/></g>');
+    if (wear.neck === 'shemagh') p.push('<g class="acc"><path d="M49 53 q19 12 38 0 l0 8 q-19 12 -38 0z" fill="#f4f1ea"/><path d="M52 57 l4 4 M60 60 l4 4 M68 61 l4 4 M76 59 l4 4" stroke="#d21f2c" stroke-width="2"/><path d="M78 61 l7 17 l-7 2 l-4 -15z" fill="#f4f1ea" stroke="#d21f2c" stroke-width="1"/></g>');
     if (wear.head === 'flower') p.push('<g class="acc">' + [0, 72, 144, 216, 288].map((a) => `<circle cx="${60 + Math.cos((a * Math.PI) / 180) * 5}" cy="${17 + Math.sin((a * Math.PI) / 180) * 5}" r="4.2" fill="#ff8fc0"/>`).join('') + '<circle cx="60" cy="17" r="3" fill="#ffd23f"/></g>');
     if (wear.head === 'cap') p.push('<g class="acc"><path d="M50 27 C50 8 88 4 90 24 Z" fill="#e0202e"/><path d="M86 22 C95 21 103 23 106 27 C99 28 92 28 87 27 Z" fill="#b5141f"/><circle cx="69" cy="8" r="2.4" fill="#b5141f"/><path d="M58 24 C62 14 72 10 80 12" stroke="#fff" stroke-width="2" fill="none" opacity=".5"/></g>');
     if (wear.head === 'cowboy') p.push('<g class="acc"><ellipse cx="70" cy="20" rx="30" ry="5.5" fill="#8b5a2b"/><path d="M55 20 C55 2 85 2 85 20 Z" fill="#a0692f"/><path d="M55 16 H85" stroke="#5a3515" stroke-width="3"/><path d="M66 4 q4 4 8 0" stroke="#5a3515" stroke-width="1.5" fill="none"/></g>');

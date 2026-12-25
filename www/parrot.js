@@ -404,10 +404,11 @@ U.screens.parrot = async (v) => {
     const render = (sh) => {
       $('.shop-tabs', sh).innerHTML = tabs.map(([k, e]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${e} ${t('shop_' + k)}</button>`).join('');
       $('.shop-coins', sh).textContent = `🪙 ${st.coins}`;
-      $('.shop-grid', sh).innerHTML = list().map((x) => { const own = x.kind !== 'treat' && (st.owned.includes(x.id) || st.room.includes(x.id)); return `<button data-i="${x.id}" class="${own ? 'own' : ''}"><span>${x.e}</span><b>${t('it_' + x.id)}</b><small>${own ? state(x) : `🪙 ${x.price}${x.kind === 'treat' ? ' · ' + state(x) : ''}`}</small></button>`; }).join('');
+      $('.shop-grid', sh).innerHTML = list().map((x) => { const own = x.kind !== 'treat' && (st.owned.includes(x.id) || st.room.includes(x.id)); return `<button data-i="${x.id}" class="${own ? 'own' : ''}${x.adv && !own ? ' advlock' : ''}"><span>${x.e}</span><b>${t('it_' + x.id)}</b><small>${own ? state(x) : x.adv ? '🗺️ ' + t('advOnly') : `🪙 ${x.price}${x.kind === 'treat' ? ' · ' + state(x) : ''}`}</small></button>`; }).join('');
       $$('[data-tab]', sh).forEach((b) => (b.onclick = () => { tab = b.dataset.tab; render(sh); }));
       $$('[data-i]', sh).forEach((b) => (b.onclick = async () => {
         const x = Parrot.item(b.dataset.i), own = st.owned.includes(x.id) || st.room.includes(x.id);
+        if (x.adv && !own) { U.toast(t('advOnlyHint')); return; }
         await Parrot.load(); const S = Parrot.st;
         if (x.kind === 'treat' || !own) {
           if (S.coins < x.price) { U.toast(t('shopPoor')); U.haptic('heavy'); return; }
@@ -517,7 +518,7 @@ U.screens.parrot = async (v) => {
     if (!p.new || p.new.key !== 'parrot') return;
     try {
       const s = JSON.parse(p.new.value), fresh = s.last && (!st.last || s.last.at !== st.last.at) && s.last.by !== U.uid;
-      Parrot.st = s; st = s; panels(); drawRoom(); if (window.ParrotMore) ParrotMore.sync();
+      Parrot.st = s; st = s; panels(); drawRoom(); if (window.ParrotMore) ParrotMore.sync(); if (window.ParrotAdv && ParrotAdv.ctx) { ParrotAdv.ctx.st = s; ParrotAdv.syncEvent(); }
       if (fresh && s.last.type === 'shop') refreshBird();
       if (fresh && s.last.type !== 'chat' && s.last.type !== 'gift') { U.toast(`${U.partnerName()} · ${t('prDid_' + s.last.type)}${s.last.word ? ` ${s.last.type === 'shop' ? s.last.word : `«${s.last.word}»`}` : ''}`, 3000); if (s.last.type === 'learned') { fx('🎉', 8); const w = s.words.find((x) => x.text === s.last.word); if (w) setTimeout(() => talk(w), 600); } else pose('bob'); }
     } catch (e) {}
@@ -527,8 +528,8 @@ U.screens.parrot = async (v) => {
   U.on('db:settings', onSet); U.on('presence', onPres);
   const onResize = () => place(spot); addEventListener('resize', onResize);
   const iv = setInterval(() => { panels(); drawRoom(); }, 60000);
-  U.onLeave(() => { alive = false; Parrot.ctx = null; if (window.ParrotMore) ParrotMore.leave(); if (window.ParrotToys) ParrotToys.leave(); clearInterval(iv); removeEventListener('resize', onResize); U.off('db:settings', onSet); U.off('presence', onPres); stopTalk(); });
+  U.onLeave(() => { alive = false; Parrot.ctx = null; if (window.ParrotMore) ParrotMore.leave(); if (window.ParrotToys) ParrotToys.leave(); if (window.ParrotAdv) ParrotAdv.leave(); clearInterval(iv); removeEventListener('resize', onResize); U.off('db:settings', onSet); U.off('presence', onPres); stopTalk(); });
   Parrot.ctx = { talk, bubble, pose, fx, goTo, did, panels, drawRoom, refreshBird, place, bird, room, v, spots: SPOTS, face: (d) => { facing = d; const p = bird.querySelector('.parrot'); if (p) p.style.transform = `scaleX(${d})`; }, get st() { return st; }, set st(x) { st = x; }, spot: () => spot, alive: () => alive };
   if (window.ParrotToys) ParrotToys.mount(Parrot.ctx);
-  drawRoom(); panels(); requestAnimationFrame(() => { place(spot); setTimeout(life, 2500); if (window.ParrotMore) ParrotMore.onScreen(Parrot.ctx); });
+  drawRoom(); panels(); requestAnimationFrame(() => { place(spot); setTimeout(life, 2500); if (window.ParrotMore) ParrotMore.onScreen(Parrot.ctx); if (window.ParrotAdv) ParrotAdv.onScreen(Parrot.ctx); });
 };

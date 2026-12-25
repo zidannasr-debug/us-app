@@ -289,7 +289,7 @@ const ParrotMore = (window.ParrotMore = {
   },
 
   // ---------- every action counts for this week's contest between you two ----------
-  PTS: { feed: 3, treat: 3, play: 3, clean: 3, talk: 1, pet: 1, game: 4, teach: 5, learned: 10, gift: 2, msg: 4, trip: 5, back: 3, found: 4, dance: 1, chat: 1 },
+  PTS: { feed: 3, treat: 3, play: 3, clean: 3, talk: 1, pet: 1, game: 4, teach: 5, learned: 10, gift: 2, msg: 4, trip: 5, back: 3, found: 4, dance: 1, chat: 1, adv: 6 },
   weekId(d = new Date()) { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 1) % 7)); return `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`; },
   weekLeft() { const x = new Date(); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 1) % 7) + 7); return Math.max(1, Math.ceil((x - Date.now()) / 864e5)); },
   rollWeek(s) {
