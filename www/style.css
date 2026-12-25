@@ -836,3 +836,40 @@ body.pm-flash::after { content: ''; position: fixed; inset: 0; background: #fff;
 @keyframes pgGuard { 0%,100% { translate: 0 0; } 50% { translate: 0 -8px; } }
 @keyframes pgGuardL { 0%,100% { translate: 0 0; } 50% { translate: 0 -8px; } }
 .punch-hint { bottom: 210px; }
+
+/* ===== Koko: one fixed screen — room always in view, controls around it ===== */
+.parrot-screen.pr-fixed { padding: calc(var(--sat) + 4px) 10px calc(var(--sab) + 58px); gap: 6px; }
+.pr-fixed .pr-top { flex: none; }
+.pr-fixed .pr-head { margin: 0 4px 4px; }
+.pr-fixed .pr-name { font-size: 22px; line-height: 1.1; }
+.pr-fixed .pr-chips { margin: 0; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 4px; }
+.pr-fixed .pr-chips::-webkit-scrollbar { display: none; }
+.pr-fixed .pr-chips .chip { font-size: 13px; padding: 5px 10px; flex: none; }
+.pr-stage { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.pr-fixed .pr-room { height: 100%; width: auto; max-width: 100%; max-height: 100%; aspect-ratio: 360 / 420; margin: 0 auto; }
+@supports not (aspect-ratio: 1) { .pr-fixed .pr-room { width: 100%; height: auto; } }
+.pr-side { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); z-index: 6; display: flex; flex-direction: column; gap: 7px; }
+.pr-sb { width: 50px; padding: 5px 0 4px; border-radius: 16px; background: rgba(255,255,255,.86); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 3px 10px rgba(0,0,0,.16); display: flex; flex-direction: column; align-items: center; gap: 1px; color: #1c1c1e; }
+.pr-sb span { font-size: 22px; line-height: 1; } .pr-sb small { font-size: 9.5px; font-weight: 700; white-space: nowrap; }
+.pr-sb:active, .pr-ab:active { transform: scale(.92); }
+.pr-dock { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.pr-fixed .pr-stats { margin: 0; padding: 0 4px; background: none; box-shadow: none; }
+.pr-mini { display: flex; gap: 10px; }
+.pr-mb { flex: 1; display: flex; align-items: center; gap: 5px; }
+.pr-mb span { font-size: 15px; } .pr-mb div { flex: 1; height: 8px; border-radius: 5px; background: var(--fill); overflow: hidden; } .pr-mb i { display: block; height: 100%; border-radius: 5px; transition: width .6s; }
+.pr-last { font-size: 11.5px; color: var(--muted); margin-top: 3px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pr-acts { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 4px; }
+.pr-acts::-webkit-scrollbar { display: none; }
+.pr-more, .pm-row { display: contents; }
+.pr-ab { flex: 1 1 0; min-width: 0; padding: 7px 2px 6px; border-radius: 16px; background: var(--bg2); box-shadow: 0 1px 4px rgba(0,0,0,.08); display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11.5px; font-weight: 700; color: var(--text); }
+.pr-ab span { font-size: 22px; line-height: 1.1; }
+.pr-ab { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+.pr-acts { gap: 5px; }
+.pr-ab.rec { background: var(--red); color: #fff; animation: pulse 1s infinite; }
+.pr-drawer { position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,.35); display: flex; align-items: flex-end; }
+.pr-drawer.hidden { display: none; }
+.pr-drawer-in { width: 100%; max-height: 72%; overflow-y: auto; background: var(--bg); border-radius: 22px 22px 0 0; padding: 14px 16px calc(var(--sab) + 70px); box-shadow: 0 -8px 30px rgba(0,0,0,.25); animation: sheetUp .25s ease-out; }
+.pr-drawer-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 18px; }
+.pr-drawer-h .overlay-close { position: static; inset: auto; transform: none; }
+@keyframes sheetUp { from { transform: translateY(40px); opacity: 0; } }
+.pr-fixed .pm-tog { top: 8px; }

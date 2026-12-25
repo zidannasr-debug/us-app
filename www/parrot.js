@@ -132,21 +132,42 @@ const Parrot = (window.Parrot = {
 });
 
 U.screens.parrot = async (v) => {
-  v.className = 'screen parrot-screen';
-  v.innerHTML = `<div class="pr-head"><div><div class="pr-name" id="prn"></div><div class="muted" id="prm"></div></div><div class="pr-lvl" id="prl"></div></div>
-    <div class="pr-chips"><span class="chip" id="coins"></span><span class="chip" id="streak"></span><button class="chip go" id="gift">🎁 ${t('prDaily')}</button><button class="chip go" id="real">🎧 ${t('prRealS')}</button></div>
-    <div class="pr-room" id="room">
-      <svg class="pr-bg" viewBox="0 0 360 420" preserveAspectRatio="none" id="rbg"></svg>
-      <div class="pr-bird" id="bird">${Parrot.svg()}<div class="pr-bubble hidden" id="bub"></div><div class="pr-wish hidden" id="wish"></div></div>
-      <button class="pr-photo" id="rph" aria-label="${t('prReal')}"><img src="koko/photo.jpg" alt=""></button>
-      <div class="pr-fx" id="rfx"></div>
+  // one screen, no scrolling: the room stays in full view, everything you can do sits around it
+  v.className = 'screen noscroll parrot-screen pr-fixed';
+  v.innerHTML = `<div class="pr-top">
+      <div class="pr-head"><div><div class="pr-name" id="prn"></div><div class="muted" id="prm"></div></div><div class="pr-lvl" id="prl"></div></div>
+      <div class="pr-chips"><span class="chip" id="coins"></span><span class="chip" id="streak"></span><button class="chip go" id="gift">🎁 ${t('prDaily')}</button><button class="chip go" id="real">🎧 ${t('prRealS')}</button></div>
     </div>
-    <div class="card pr-stats" id="pst"></div>
-    <div class="pet-acts"><button class="pet-btn" id="aF"><span>🌰</span>${t('prFeed')}</button><button class="pet-btn" id="aP"><span>🔔</span>${t('prPlay')}</button><button class="pet-btn" id="aC"><span>🧽</span>${t('prClean')}</button><button class="pet-btn" id="aT"><span>🎤</span>${t('prTalk')}</button></div>
-    <div class="pet-acts"><button class="pet-btn big" id="aG"><span>🎮</span>${t('prGames')}</button><button class="pet-btn big" id="aS"><span>🛍️</span>${t('prShop')}</button></div>
-    <h2 style="display:flex;align-items:center">${t('prWords')}<span class="muted" id="wslots" style="font-size:14px;margin-inline-start:8px"></span><button class="link" id="aW" style="margin-inline-start:auto">${I('plus', 26)}</button></h2>
-    <div class="group" id="wl"></div>
-    <h2>${t('prTricks')}</h2><div class="pr-tricks" id="tr"></div>`;
+    <div class="pr-stage">
+      <div class="pr-room" id="room">
+        <svg class="pr-bg" viewBox="0 0 360 420" preserveAspectRatio="none" id="rbg"></svg>
+        <div class="pr-bird" id="bird">${Parrot.svg()}<div class="pr-bubble hidden" id="bub"></div><div class="pr-wish hidden" id="wish"></div></div>
+        <button class="pr-photo" id="rph" aria-label="${t('prReal')}"><img src="koko/photo.jpg" alt=""></button>
+        <div class="pr-fx" id="rfx"></div>
+        <div class="pr-side" id="side">
+          <button class="pr-sb" id="aS" aria-label="${t('prShop')}"><span>🛍️</span><small>${t('prShop')}</small></button>
+          <button class="pr-sb" id="aG" aria-label="${t('prGames')}"><span>🎮</span><small>${t('prGames')}</small></button>
+          <button class="pr-sb" id="oW" aria-label="${t('prWords')}"><span>🗣️</span><small>${t('prWordsS')}</small></button>
+          <button class="pr-sb" id="oT" aria-label="${t('prTricks')}"><span>🎩</span><small>${t('prTricksS')}</small></button>
+        </div>
+      </div>
+    </div>
+    <div class="pr-dock">
+      <div class="pr-stats" id="pst"></div>
+      <div class="pr-acts"><button class="pr-ab" id="aF"><span>🌰</span>${t('prFeed')}</button><button class="pr-ab" id="aP"><span>🔔</span>${t('prPlay')}</button><button class="pr-ab" id="aC"><span>🧽</span>${t('prClean')}</button><button class="pr-ab" id="aT"><span>🎤</span>${t('prTalk')}</button><span id="dock2" class="pr-more"></span></div>
+    </div>
+    <div class="pr-drawer hidden" id="drw"><div class="pr-drawer-in">
+      <div class="pr-drawer-h"><b id="drwT"></b><button class="overlay-close" id="drwX" aria-label="close">${I('x', 18)}</button></div>
+      <section id="secW"><div style="display:flex;align-items:center;margin-bottom:8px"><span class="muted" id="wslots"></span><button class="link" id="aW" style="margin-inline-start:auto">${I('plus', 26)}</button></div><div class="group" id="wl"></div></section>
+      <section id="secT"><div class="pr-tricks" id="tr"></div></section>
+    </div></div>`;
+  const drawer = (which) => {
+    $('#drw').classList.remove('hidden'); $('#secW').style.display = which === 'w' ? '' : 'none'; $('#secT').style.display = which === 't' ? '' : 'none';
+    $('#drwT').textContent = which === 'w' ? t('prWords') : t('prTricks');
+  };
+  $('#oW').onclick = () => drawer('w'); $('#oT').onclick = () => drawer('t');
+  $('#drwX').onclick = () => $('#drw').classList.add('hidden');
+  $('#drw').onclick = (e) => { if (e.target.id === 'drw') $('#drw').classList.add('hidden'); };
   let st = await Parrot.load(), spot = 'perch', facing = 1, alive = true, busy = false;
   const room = $('#room'), bird = $('#bird');
 
@@ -207,7 +228,7 @@ U.screens.parrot = async (v) => {
     const n = Parrot.now(st), m = Parrot.mood(st), L = Parrot.level(st), xp = st.xp || 0, from = Parrot.nextAt(L - 1), to = Parrot.nextAt(L);
     $('#prn').textContent = st.name; $('#prm').textContent = t('pr_' + m);
     $('#prl').innerHTML = `<b>⭐ ${t('petLevel')} ${L}</b><div class="xp"><i style="width:${Math.min(100, ((xp - from) / (to - from)) * 100)}%"></i></div><small>${xp - from}/${to - from} XP</small>`;
-    $('#pst').innerHTML = Parrot.bar(n.hunger, '#ff9f0a', '🌰 ' + t('petHunger')) + Parrot.bar(n.joy, '#ff375f', '💗 ' + t('petJoy')) + Parrot.bar(n.clean, '#30b0c7', '✨ ' + t('prCleanBar')) + (st.last ? `<div class="muted" style="font-size:13px;margin-top:6px">${st.last.by === U.uid ? t('you') : h(U.partnerName())} · ${t('prDid_' + st.last.type)}${st.last.word ? ` «${h(st.last.word)}»` : ''} · ${U.ago(st.last.at)}</div>` : '');
+    $('#pst').innerHTML = `<div class="pr-mini">${[[n.hunger, '#ff9f0a', '🌰', t('petHunger')], [n.joy, '#ff375f', '💗', t('petJoy')], [n.clean, '#30b0c7', '✨', t('prCleanBar')]].map(([val, c, e, l]) => `<div class="pr-mb" title="${l}" aria-label="${l} ${Math.round(val)}%"><span>${e}</span><div><i style="width:${Math.round(val)}%;background:${c}"></i></div></div>`).join('')}</div>` + (st.last ? `<div class="pr-last">${st.last.by === U.uid ? t('you') : h(U.partnerName())} · ${t('prDid_' + st.last.type)}${st.last.word ? ` «${h(st.last.word)}»` : ''} · ${U.ago(st.last.at)}</div>` : '');
     $('#wslots').textContent = `${st.words.length}/${Parrot.slots(st)}`;
     $('#coins').textContent = `🪙 ${st.coins}`; $('#streak').textContent = `🔥 ${st.streak && st.streak.n || 0} ${t('prDays')}`;
     const md = Parrot.myDay(st); $('#gift').classList.toggle('dot', !md.gift);

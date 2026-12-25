@@ -73,10 +73,13 @@ const ParrotMore = (window.ParrotMore = {
   async onScreen(ctx) {
     this.ctx = ctx;
     const v = ctx.v;
-    const row = document.createElement('div'); row.className = 'pet-acts pm-row';
+    const row = document.createElement('span'); row.className = 'pm-row';
     row.innerHTML = `<button class="pet-btn" id="pmMsg"><span>📨</span>${t('pmSendS')}</button><button class="pet-btn" id="pmTrip"><span>✈️</span>${t('pmTrip')}</button><button class="pet-btn" id="pmCam"><span>📸</span>${t('pmPhoto')}</button><button class="pet-btn" id="pmAlb"><span>🗂️</span>${t('pmAlbum')}</button>`;
-    const anchor = v.querySelector('#aG') && v.querySelector('#aG').closest('.pet-acts');
-    if (anchor) anchor.after(row); else v.appendChild(row);
+    // message, trip and photo join the action bar; the album goes with the buttons on the side of the room
+    const dock = v.querySelector('#dock2'); if (dock) dock.appendChild(row); else v.appendChild(row);
+    const side = v.querySelector('#side'), alb = row.querySelector('#pmAlb');
+    if (side && alb) { const lab = alb.textContent.replace('🗂️', '').trim(); alb.className = 'pr-sb'; alb.innerHTML = `<span>🗂️</span><small>${h(lab)}</small>`; side.appendChild(alb); }
+    row.querySelectorAll('.pet-btn').forEach((b) => (b.className = 'pr-ab'));
     { const b = document.createElement('span'); b.className = 'pm-tog hidden'; b.id = 'pmTog'; b.textContent = t('pmTogether'); ctx.room.appendChild(b); }
     row.querySelector('#pmMsg').onclick = () => this.composeMessage();
     const chips = v.querySelector('.pr-chips');
@@ -84,7 +87,7 @@ const ParrotMore = (window.ParrotMore = {
     const nm = v.querySelector('#prn'); if (nm) { const sg = document.createElement('div'); sg.className = 'pm-stage'; sg.id = 'pmStg'; nm.after(sg); }
     row.querySelector('#pmTrip').onclick = () => this.tripSheet();
     row.querySelector('#pmCam').onclick = () => this.snap();
-    row.querySelector('#pmAlb').onclick = () => this.album();
+    v.querySelector('#pmAlb').onclick = () => this.album();
     // tell the other phone we are here, every 15 s
     U.send('koko:here', { uid: U.uid }); this.hereIv = setInterval(() => U.send('koko:here', { uid: U.uid }), 15000);
     this.badgeIv = setInterval(() => this.badge(), 5000); this.badge();
