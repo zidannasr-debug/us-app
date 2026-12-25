@@ -145,10 +145,13 @@ U.screens.parrot = async (v) => {
         <button class="pr-photo" id="rph" aria-label="${t('prReal')}"><img src="koko/photo.jpg" alt=""></button>
         <div class="pr-fx" id="rfx"></div>
         <div class="pr-side" id="side">
+          <button class="pr-sb pr-tog" id="sideT" aria-label="${t('menu')}" aria-expanded="false"><span>☰</span></button>
+          <div class="pr-sidel" id="sideL">
           <button class="pr-sb" id="aS" aria-label="${t('prShop')}"><span>🛍️</span><small>${t('prShop')}</small></button>
           <button class="pr-sb" id="aG" aria-label="${t('prGames')}"><span>🎮</span><small>${t('prGames')}</small></button>
           <button class="pr-sb" id="oW" aria-label="${t('prWords')}"><span>🗣️</span><small>${t('prWordsS')}</small></button>
           <button class="pr-sb" id="oT" aria-label="${t('prTricks')}"><span>🎩</span><small>${t('prTricksS')}</small></button>
+          </div>
         </div>
       </div>
     </div>
@@ -165,6 +168,11 @@ U.screens.parrot = async (v) => {
     $('#drw').classList.remove('hidden'); $('#secW').style.display = which === 'w' ? '' : 'none'; $('#secT').style.display = which === 't' ? '' : 'none';
     $('#drwT').textContent = which === 'w' ? t('prWords') : t('prTricks');
   };
+  // the side menu stays folded into one button so the room is free; it folds back after a pick or a tap elsewhere
+  const sideOpen = (on) => { $('#side').classList.toggle('open', on); $('#sideT').setAttribute('aria-expanded', on ? 'true' : 'false'); $('#sideT span').textContent = on ? '✕' : '☰'; };
+  $('#sideT').onclick = (e) => { e.stopPropagation(); sideOpen(!$('#side').classList.contains('open')); };
+  $('#sideL').addEventListener('click', () => sideOpen(false));
+  $('#room').addEventListener('pointerdown', (e) => { if (!e.target.closest('#side')) sideOpen(false); });
   $('#oW').onclick = () => drawer('w'); $('#oT').onclick = () => drawer('t');
   $('#drwX').onclick = () => $('#drw').classList.add('hidden');
   $('#drw').onclick = (e) => { if (e.target.id === 'drw') $('#drw').classList.add('hidden'); };

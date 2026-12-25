@@ -77,7 +77,7 @@ const ParrotMore = (window.ParrotMore = {
     row.innerHTML = `<button class="pet-btn" id="pmMsg"><span>📨</span>${t('pmSendS')}</button><button class="pet-btn" id="pmTrip"><span>✈️</span>${t('pmTrip')}</button><button class="pet-btn" id="pmCam"><span>📸</span>${t('pmPhoto')}</button><button class="pet-btn" id="pmAlb"><span>🗂️</span>${t('pmAlbum')}</button>`;
     // message, trip and photo join the action bar; the album goes with the buttons on the side of the room
     const dock = v.querySelector('#dock2'); if (dock) dock.appendChild(row); else v.appendChild(row);
-    const side = v.querySelector('#side'), alb = row.querySelector('#pmAlb');
+    const side = v.querySelector('#sideL') || v.querySelector('#side'), alb = row.querySelector('#pmAlb');
     if (side && alb) { const lab = alb.textContent.replace('🗂️', '').trim(); alb.className = 'pr-sb'; alb.innerHTML = `<span>🗂️</span><small>${h(lab)}</small>`; side.appendChild(alb); }
     row.querySelectorAll('.pet-btn').forEach((b) => (b.className = 'pr-ab'));
     { const b = document.createElement('span'); b.className = 'pm-tog hidden'; b.id = 'pmTog'; b.textContent = t('pmTogether'); ctx.room.appendChild(b); }

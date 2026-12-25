@@ -848,7 +848,12 @@ body.pm-flash::after { content: ''; position: fixed; inset: 0; background: #fff;
 .pr-stage { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .pr-fixed .pr-room { height: 100%; width: auto; max-width: 100%; max-height: 100%; aspect-ratio: 360 / 420; margin: 0 auto; }
 @supports not (aspect-ratio: 1) { .pr-fixed .pr-room { width: 100%; height: auto; } }
-.pr-side { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); z-index: 6; display: flex; flex-direction: column; gap: 7px; }
+.pr-side { position: absolute; top: 8px; right: 6px; z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 7px; }
+.pr-sidel { display: flex; flex-direction: column; gap: 7px; transform-origin: top center; transition: opacity .18s, transform .18s; }
+.pr-side:not(.open) .pr-sidel { opacity: 0; transform: translateY(-10px) scale(.9); pointer-events: none; visibility: hidden; }
+.pr-sb.pr-tog { width: 40px; height: 40px; padding: 0; border-radius: 50%; justify-content: center; }
+.pr-sb.pr-tog span { font-size: 19px; font-weight: 700; }
+.pr-side.open .pr-tog { background: #1c1c1e; color: #fff; }
 .pr-sb { width: 50px; padding: 5px 0 4px; border-radius: 16px; background: rgba(255,255,255,.86); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 3px 10px rgba(0,0,0,.16); display: flex; flex-direction: column; align-items: center; gap: 1px; color: #1c1c1e; }
 .pr-sb span { font-size: 22px; line-height: 1; } .pr-sb small { font-size: 9.5px; font-weight: 700; white-space: nowrap; }
 .pr-sb:active, .pr-ab:active { transform: scale(.92); }
