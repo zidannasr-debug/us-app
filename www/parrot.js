@@ -37,7 +37,7 @@ const Parrot = (window.Parrot = {
   },
   ymd(d) { return `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}-${d.getUTCDate()}`; },
   later(a, b) { const n = (x) => String(x || '0').split('-').reduce((s, y) => s * 100 + +y, 0); return n(a) > n(b); },
-  asleep() { const m = Math.floor(Date.now() / 60000); if (this._am !== m) { this._am = m; const h = this.cairo().getUTCHours(); this._as = h >= 23 || h < 7; } return this._as; },
+  asleep() { const m = Math.floor(Date.now() / 60000); if (this._am !== m) { this._am = m; const h = this.cairo().getUTCHours(); this._as = h >= 1 && h < 8; } return this._as; }, // he stays up while you talk at night: sleeps from 1 to 8
   mood(s = this.st) {
     const n = this.now(s);
     if (this.asleep() && n.hunger > 20) return 'sleep';

@@ -85,7 +85,7 @@ const U = (window.U = {
     // keep my timezone fresh
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     if (this.me.tz !== tz) this.sb.from('profiles').update({ tz }).eq('id', this.uid).then(() => {});
-    if (localStorage.getItem('us_pin')) await this.askPin();
+    if (localStorage.getItem('us_pin') && !this._ans) await this.askPin(); // a call you have just answered comes first
     this.connect();
     this.netPill();
     this.renderTabs();
@@ -96,6 +96,7 @@ const U = (window.U = {
     this.refreshUnread();
     if (NATIVE) {
       if (this._apns) this.saveApns();
+      if (this._voip) this.saveVoip();
       P.PushNotifications.checkPermissions().then((st) => (st.receive === 'prompt' || st.receive === 'prompt-with-rationale' ? this.enablePush() : st.receive === 'granted' && P.PushNotifications.register())).catch(() => {});
     }
     if (window.Calls) Calls.init();
@@ -103,6 +104,8 @@ const U = (window.U = {
     if (window.Draw) Draw.init();
     if (window.Walkie) Walkie.init();
     if (window.ParrotMore) ParrotMore.init();
+    if (window.News) News.init();
+    if (window.Backup) Backup.auto();
     this.seedMemories();
   },
 
@@ -142,26 +145,25 @@ const U = (window.U = {
   },
 
   // ---------- login ----------
-  showLogin(signup = false) {
+  // the two accounts are made by hand, there is no way to sign up from here
+  showLogin() {
     $('#tabs').classList.add('hidden');
     $('#view').innerHTML = `
       <form class="col" id="lf" style="max-width:380px;margin:12vh auto 0">
         <div class="center"><img src="icons/icon-180.png" width="88" height="88" style="border-radius:20px"><h1 style="margin:14px 0 4px">Us</h1><div class="muted">${t('welcome')}</div></div>
         <input id="em" type="email" placeholder="${t('email')}" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next">
-        <input id="pw" type="password" placeholder="${t('password')}" autocomplete="${signup ? 'new-password' : 'current-password'}" enterkeyhint="go">
-        <button class="btn" id="go" type="submit">${signup ? t('signup') : t('login')}</button>
+        <input id="pw" type="password" placeholder="${t('password')}" autocomplete="current-password" enterkeyhint="go">
+        <button class="btn" id="go" type="submit">${t('login')}</button>
         <div id="err" class="center" role="alert" style="color:var(--bad);line-height:1.5"></div>
-        <button class="btn ghost" id="sw" type="button">${signup ? t('haveAcc') : t('noAcc')}</button>
         <button class="link" id="lg" type="button">${LANG === 'ar' ? 'English' : 'عربي'}</button>
       </form>`;
-    $('#sw').onclick = () => this.showLogin(!signup);
-    $('#lg').onclick = () => { setLang(LANG === 'ar' ? 'en' : 'ar'); this.showLogin(signup); };
+    $('#lg').onclick = () => { setLang(LANG === 'ar' ? 'en' : 'ar'); this.showLogin(); };
     $('#lf').onsubmit = async (e) => {
       e.preventDefault();
       const email = $('#em').value.trim(), password = $('#pw').value, err = $('#err');
       if (!email || !password) return (err.textContent = t('fillBoth'));
       $('#go').disabled = true; err.textContent = '';
-      let r; try { r = signup ? await this.sb.auth.signUp({ email, password }) : await this.sb.auth.signInWithPassword({ email, password }); } catch (x) { r = { error: x }; }
+      let r; try { r = await this.sb.auth.signInWithPassword({ email, password }); } catch (x) { r = { error: x }; }
       if ($('#go')) $('#go').disabled = false;
       if (r.error) return (err.textContent = this.authErr(r.error.message));
       if (!r.data.session) return (err.textContent = t('confirmMail'));
@@ -173,8 +175,6 @@ const U = (window.U = {
     m = String(m || '');
     if (/invalid login|invalid.*credentials/i.test(m)) return t('errLogin');
     if (/not confirmed/i.test(m)) return t('confirmMail');
-    if (/already registered|already been registered/i.test(m)) return t('errExists');
-    if (/signups? not allowed|signup.*disabled/i.test(m)) return t('errClosed');
     if (/different from the old|should be different/i.test(m)) return t('errSamePw');
     if (/password/i.test(m)) return t('pwShort');
     if (/rate|too many|security purposes/i.test(m)) return t('errMany');
@@ -248,7 +248,7 @@ const U = (window.U = {
       this.chan && this.chan.untrack();
     } else {
       if (!this.chan || this.chan.state !== 'joined' || Date.now() - (this._hiddenAt || 0) > 15000) this.connect(); else this.chan.track({ at: Date.now() });
-      if (localStorage.getItem('us_pin') && Date.now() - (this._hiddenAt || 0) > 60000) this.askPin();
+      if (localStorage.getItem('us_pin') && !this._ans && Date.now() - (this._hiddenAt || 0) > 60000) this.askPin();
       this.emitLocal('resume');
       this.refreshUnread();
     }
@@ -276,7 +276,7 @@ const U = (window.U = {
     const tabs = [['home', 'home'], ['chat', 'chat'], ['parrot', 'parrot'], ['calls', 'phone'], ['memories', 'photo'], ['more', 'more']];
     const nav = $('#tabs');
     nav.classList.remove('hidden');
-    nav.innerHTML = tabs.map(([k, ic]) => { const on = this.tab === k || (k === 'more' && !tabs.some((x) => x[0] === this.tab)); return `<button data-k="${k}" class="${on ? 'on' : ''}">${I(on ? ic + 'F' : ic)}${t(k)}${k === 'chat' && this.unread ? `<span class="badge">${this.unread}</span>` : ''}</button>`; }).join('');
+    nav.innerHTML = tabs.map(([k, ic]) => { const on = this.tab === k || (k === 'more' && !tabs.some((x) => x[0] === this.tab)); const n = k === 'chat' ? this.unread : k !== 'home' && window.News ? News.tab(k) : 0; return `<button data-k="${k}" class="${on ? 'on' : ''}">${I(on ? ic + 'F' : ic)}${t(k)}${n ? `<span class="badge" dir="ltr">${k === 'chat' ? (n > 99 ? '99+' : n) : News.num(n)}</span>` : ''}</button>`; }).join('');
     // the tab you are already on scrolls to the top (the chat to its last message), like any iPhone app
     $$('#tabs button').forEach((b) => (b.onclick = () => {
       if (b.dataset.k !== this.tab) return this.go(b.dataset.k);
@@ -296,7 +296,7 @@ const U = (window.U = {
     this.renderTabs();
     // the same page drawn again (something changed) stays where you were reading
     let r; try { r = this.screens[name](v, arg); } catch (e) { r = Promise.reject(e); }
-    return Promise.resolve(r).then(() => { if (keep && v.isConnected) v.scrollTop = keep; }).catch((e) => {
+    return Promise.resolve(r).then(() => { if (keep && v.isConnected) v.scrollTop = keep; if (window.News && this.tab === name) News.saw(name); }).catch((e) => {
       console.error(name, e); if (v.isConnected && !v.textContent.trim()) { v.innerHTML = `<div class="card center" style="margin-top:30vh">${t('error')}<button class="btn" style="margin-top:12px" id="again">${t('retry')}</button></div>`; $('#again').onclick = () => this.go(name, arg); }
     });
   },
@@ -372,15 +372,32 @@ const U = (window.U = {
   // ---------- media ----------
   // a second copy of a photo, so deleting it in one place doesn't break the other
   async copyMedia(path, folder) {
-    const to = `${folder}/${this.uid}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${path.split('.').pop()}`;
-    const { error } = await this.sb.storage.from('media').copy(path, to); if (error) throw error; return to;
+    const vid = window.Viewer && Viewer.isVideo(path), tail = vid ? (/_\d+_\d+x\d+(?=\.\w+$)/.exec(path) || [''])[0] : '';
+    const to = `${folder}/${this.uid}/${this.fileId()}${tail}.${path.split('.').pop()}`, S = this.sb.storage.from('media');
+    if (vid) await S.copy(Viewer.info(path).cover, Viewer.info(to).cover).catch(() => {}); // a video goes with its cover
+    const { error } = await S.copy(path, to); if (error) throw error; return to;
   },
-  async upload(blob, folder, ext) {
-    const path = `${folder}/${this.uid}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
-    const { error } = await this.sb.storage.from('media').upload(path, blob, { contentType: blob.type, upsert: false, cacheControl: '31536000' });
+  // take a photo or video off the server (a video has a cover next to it)
+  dropMedia(paths) { const all = paths.filter(Boolean).flatMap((p) => (window.Viewer && Viewer.isVideo(p) ? [p, Viewer.info(p).cover] : [p])); return all.length ? this.sb.storage.from('media').remove(all) : Promise.resolve({}); },
+  fileId() { return `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`; },
+  async upload(blob, folder, ext, { name, onProgress } = {}) {
+    const path = `${folder}/${this.uid}/${name || this.fileId()}.${ext}`;
+    const { error } = onProgress && !this.sb.storage.fake ? await this.sendFile(path, blob, onProgress) : await this.sb.storage.from('media').upload(path, blob, { contentType: blob.type, upsert: false, cacheControl: '31536000' });
     if (error) throw error;
     if (folder === 'chat') this.cleanupMedia();
     return path;
+  },
+  // the same upload, but it says how far it got: a video takes a while
+  async sendFile(path, blob, onProgress) {
+    const { data } = await this.sb.auth.getSession(), token = data && data.session && data.session.access_token;
+    return new Promise((res) => {
+      const x = new XMLHttpRequest(), f = new FormData(); x.open('POST', `${C.supabaseUrl}/storage/v1/object/media/${path}`);
+      x.setRequestHeader('authorization', 'Bearer ' + token); x.setRequestHeader('apikey', C.supabaseAnonKey); x.setRequestHeader('x-upsert', 'false');
+      x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+      x.onload = () => res(x.status >= 200 && x.status < 300 ? { error: null } : { error: { message: x.responseText || String(x.status) } });
+      x.onerror = x.onabort = x.ontimeout = () => res({ error: { message: 'Load failed' } });
+      f.append('cacheControl', '31536000'); f.append('', blob); x.send(f);
+    });
   },
   async mediaUrl(path) {
     if (!path) return '';
@@ -400,6 +417,8 @@ const U = (window.U = {
       return url;
     })());
   },
+  // a link the phone itself can download from (a photo I have just sent only has a local one)
+  async netUrl(path) { const u = await this.mediaUrl(path); if (/^https?:/.test(u)) return u; const { data } = await this.sb.storage.from('media').createSignedUrl(path, 3600); return (data && data.signedUrl) || ''; },
   async fillMedia(root) {
     await Promise.all($$('[data-media]', root).map(async (el) => {
       const url = await this.mediaUrl(el.dataset.media); if (!url) return;
@@ -424,22 +443,36 @@ const U = (window.U = {
     cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
     return await new Promise((r) => cv.toBlob(r, 'image/jpeg', q));
   },
-  pickImage() {
+  pickImage() { return this.pickFile('image/*'); },
+  pickFile(accept) {
     return new Promise((res) => {
-      const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*';
+      const i = document.createElement('input'); i.type = 'file'; i.accept = accept;
       i.onchange = () => res(i.files[0] || null); i.click();
     });
   },
-  // when photos near the 1 GB free limit, delete the oldest CHAT photos (memories are never deleted)
+  // a video's length, size and cover picture
+  async videoInfo(blob) {
+    const v = document.createElement('video'), url = URL.createObjectURL(blob); v.muted = true; v.playsInline = true; v.preload = 'auto';
+    try {
+      await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('video')); setTimeout(() => no(new Error('video')), 15000); v.src = url; v.load(); });
+      await new Promise((ok) => { v.onseeked = ok; setTimeout(ok, 2500); v.currentTime = Math.min(0.3, (v.duration || 1) / 2); });
+      const w = v.videoWidth, hh = v.videoHeight, k = Math.min(1, 720 / Math.max(w, hh)), cv = document.createElement('canvas'); cv.width = Math.round(w * k); cv.height = Math.round(hh * k); cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
+      return { d: Math.max(1, Math.round(isFinite(v.duration) ? v.duration : 1)), w, h: hh, cover: await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.75)) };
+    } finally { v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); }
+  },
+  // when photos near the 1 GB free limit, delete the oldest CHAT videos, then photos (memories are never deleted)
   async cleanupMedia() {
     if (this._cleaning) return; this._cleaning = true;
     try {
       const { data: used } = await this.sb.rpc('media_usage');
       if ((used || 0) < 900 * 1024 * 1024) return;
-      const { data: old } = await this.sb.from('messages').select('id, body').in('kind', ['image', 'voice']).eq('deleted', false).order('created_at').limit(40);
+      const oldest = (kinds, n) => this.sb.from('messages').select('id, body').in('kind', kinds).eq('deleted', false).order('created_at').limit(n);
+      let { data: old } = await oldest(['video'], 8);
+      if (!old || !old.length) old = (await oldest(['image', 'voice'], 40)).data;
       if (!old || !old.length) return;
-      await this.sb.storage.from('media').remove(old.map((m) => m.body));
-      await this.sb.from('messages').update({ deleted: true, body: null }).in('id', old.map((m) => m.id));
+      await this.dropMedia(old.map((m) => m.body));
+      // the name stays, so the copies on your phones know it was the server making room and keep theirs
+      for (const m of old) await this.sb.from('messages').update({ deleted: true, body: 'old:' + m.body }).eq('id', m.id);
     } finally { this._cleaning = false; }
   },
 
@@ -498,18 +531,35 @@ const U = (window.U = {
       const open = (n) => { if (!this.uid || $('#tabs').classList.contains('hidden')) return n > 0 && setTimeout(() => open(n - 1), 400); this.go(tabFor(d.type)); if (d.type === 'touch' && window.Extras) Extras.touch(); };
       setTimeout(() => open(40), 300);
     });
+    if (P.UsNative) {
+      P.UsNative.addListener('voipToken', ({ value }) => { this._voip = value; if (this.uid) this.saveVoip(); });
+      P.UsNative.addListener('callAnswered', (p) => { this._ans = p; if (window.Calls && Calls.ready) Calls.nativeAnswer(p); });
+      P.UsNative.addListener('callEnded', (p) => { if (window.Calls && Calls.ready) Calls.nativeEnd(p); });
+    }
     P.App.addListener('appStateChange', ({ isActive }) => { if (isActive) P.PushNotifications.removeAllDeliveredNotifications().catch(() => {}); });
   },
   saveApns() { return this.sb.from('push_subs').upsert({ endpoint: 'apns:' + this._apns, owner: this.uid, sub: { apns: this._apns } }).then(() => {}, () => {}); },
+  // the address for calls that ring like a phone
+  saveVoip() { return this.sb.from('push_subs').upsert({ endpoint: 'voip:' + this._voip, owner: this.uid, sub: { voip: this._voip } }).then(() => {}, () => {}); },
+  // the PIN was skipped to let a call through: ask for it once the call is over
+  afterCall() { if (!this._ans) return; this._ans = null; if (localStorage.getItem('us_pin')) this.askPin(); },
+  // the Home Screen widget shows the counter: leave it the date and our names when they change
+  feedWidget(since) {
+    if (!P.UsNative || !since) return;
+    const d = { since: String(+sinceDay(since)), me: this.me.name, partner: this.partner ? this.partner.name : '', lang: LANG }, k = JSON.stringify(d);
+    if (localStorage.getItem('us_widget') === k) return;
+    P.UsNative.widget(d).then(() => localStorage.setItem('us_widget', k)).catch(() => {});
+  },
   // leaving this account: this phone must stop getting its notifications, and the next account starts clean
   async logout() {
     try {
       let ep = this._apns ? 'apns:' + this._apns : null;
       if (!NATIVE && navigator.serviceWorker) { const reg = await navigator.serviceWorker.getRegistration(), sub = reg && (await reg.pushManager.getSubscription()); if (sub) ep = sub.endpoint; }
       if (ep) await this.sb.from('push_subs').delete().eq('endpoint', ep);
+      if (this._voip) await this.sb.from('push_subs').delete().eq('endpoint', 'voip:' + this._voip);
     } catch (e) {}
     try { await this.sb.auth.signOut(); } catch (e) {}
-    ['us_pin', 'us_prof', 'us_set', 'us_media', 'us_outbox', 'us_chat', 'us_koko', 'us_koko_wk_seen', 'us_koko_stage'].forEach((k) => localStorage.removeItem(k));
+    ['us_pin', 'us_prof', 'us_set', 'us_media', 'us_outbox', 'us_chat', 'us_koko', 'us_koko_wk_seen', 'us_koko_stage', 'us_seen', 'us_news', 'us_xo', 'us_ludo', 'us_uno'].forEach((k) => localStorage.removeItem(k));
     location.reload();
   },
   haptic(kind = 'heavy') {
@@ -620,6 +670,7 @@ U.screens.home = async (v) => {
     <div class="couple" style="margin-top:30px">${U.avatarHtml(me)}${U.avatarHtml(p)}</div>
     <div class="hello">${h(me.name)} <span class="hstar">✦</span> ${h(U.partnerName())}</div><div class="muted center" id="hst">${h(U.status())}</div>
     <div id="sinceTop"></div>
+    <div class="card hidden" id="newsCard"></div>
     <div class="card" style="margin-top:12px"><div class="clocks">
       <div><div class="muted">${t('timeHere')}</div><div class="tm" id="tmA"></div></div>
       <div><div class="muted">${t('timeThere')}</div><div class="tm" id="tmB"></div></div></div></div>
@@ -630,7 +681,7 @@ U.screens.home = async (v) => {
     <div class="card pet-home" id="petCard" style="margin-top:12px"></div>
     <div id="counters"></div>
     <div class="card" style="margin-top:12px" id="distCard"></div>`;
-  U.fillMedia(v);
+  U.fillMedia(v); if (window.News) News.card($('#newsCard', v));
   const tick = () => {
     $('#tmA') && ($('#tmA').textContent = U.fmtTime(Date.now(), me.tz));
     $('#tmB') && ($('#tmB').textContent = p && p.tz ? U.fmtTime(Date.now(), p.tz) : '—');
@@ -642,7 +693,7 @@ U.screens.home = async (v) => {
     });
   };
   tick();
-  const st = await U.getSettings();
+  const st = await U.getSettings(); U.feedWidget(st.since_date);
   if (!v.isConnected) return;
   const ctr = (key, label, mode) => {
     const val = st[key];
@@ -688,7 +739,7 @@ U.on('profiles', (p) => { if (U.tab !== 'home') return; if (p.look) return U.go(
 
 // ================= MORE =================
 U.screens.more = (v) => {
-  const cell = ([k, ic, col, l]) => `<button class="cell" data-k="${k}" style="--c:${col[0] === '#' ? col : 'var(--' + col + ')'}"><span class="mic">${I(ic)}</span><span class="grow">${l}</span>${I('chevron', 18, 'chev')}</button>`;
+  const cell = ([k, ic, col, l]) => `<button class="cell" data-k="${k}" style="--c:${col[0] === '#' ? col : 'var(--' + col + ')'}"><span class="mic">${I(ic)}</span><span class="grow">${l}</span>${window.News ? News.mark(k) : ''}${I('chevron', 18, 'chev')}</button>`;
   const g1 = [['games', 'game', 'green', t('games')], ['star', 'starF', 'indigo', t('star')], ['moon', 'moonF', 'teal', t('moon')]];
   const g0 = [['walkie', 'radio', 'teal', t('walkie')]];
   const g2 = [['vent', 'lock', 'purple', t('vent')], ['thoughts', 'sparkles', 'yellow', t('thoughts')], ['letters', 'envelope', 'pink', t('letters')], ['dreams', 'list', 'orange', t('dreams')], ['touch', 'hand', '#0a84ff', t('touch')], ['punch', 'fist', 'red', t('punch')], ['makeup', 'hug', 'pink', t('makeUpIcon')]];
@@ -726,6 +777,7 @@ U.screens.profile = async (v) => {
       <button class="cell" id="wp">${sq('wall', 'indigo')}<span class="grow">${t('wallpaper')}</span>${I('chevron', 18, 'chev')}</button>
       ${localStorage.getItem('us_wall') ? `<button class="cell" id="wpx">${sq('x', 'orange')}<span class="grow">${t('removeWallpaper')}</span></button>` : ''}
     </div>
+    <div class="group"><button class="cell" id="bkp">${sq('box', 'green')}<span class="grow">${t('backup')}</span><span class="val">${window.Backup ? Backup.label() : ''}</span>${I('chevron', 18, 'chev')}</button></div>
     <div class="group"><button class="cell" id="cpw">${sq('lock', 'gray')}<span class="grow">${t('changePw')}</span>${I('chevron', 18, 'chev')}</button></div>
     <div class="group"><button class="cell plain" id="lo" style="justify-content:center;color:var(--red)">${t('logout')}</button></div>`;
   U.fillMedia(v);
@@ -770,6 +822,7 @@ U.screens.profile = async (v) => {
   };
   $('#ouch').onclick = () => ouchSheet();
   $('#thm').onclick = () => U.themeSheet();
+  $('#bkp').onclick = () => Backup.sheet();
   $('#nt').onclick = async () => { if (await U.enablePush()) U.again('profile'); };
   // change your own password (e.g. after someone else set it up for you)
   $('#cpw').onclick = () => U.sheet(`<h3>${t('changePw')}</h3>

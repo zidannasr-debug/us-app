@@ -33,6 +33,30 @@ async function sendApns(token: string, title: string, body: string, type: string
   return r.status;
 }
 
+// A call rings like a phone call: a special push that iOS answers with its own call screen, even when the app is closed.
+// what: "ring" | "stop" (the caller gave up)
+async function sendVoip(token: string, data: Record<string, string>) {
+  const r = await fetch(`https://api.push.apple.com/3/device/${token}`, {
+    method: "POST",
+    headers: {
+      authorization: `bearer ${await apnsToken()}`,
+      "apns-topic": BUNDLE_ID + ".voip",
+      "apns-push-type": "voip",
+      "apns-priority": "10",
+      "apns-expiration": String(Math.floor(Date.now() / 1000) + 30),
+    },
+    body: JSON.stringify({ aps: {}, ...data }),
+  });
+  return r.status;
+}
+// the "decline" button works while the app is closed: the phone calls this address itself. The mark proves we made it
+async function mark(id: string) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const s = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode("no:" + id)));
+  return [...s].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 40);
+}
+
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -66,6 +90,9 @@ const TEXTS: Record<string, { ar: [string, string]; en: [string, string] }> = {
   quiz: { ar: ["Us", "عنده سؤال ليكي: تعرفيه قد إيه؟ 🧠"], en: ["Us", "How well do you know me? A new question 🧠"] },
   quiz_f: { ar: ["Us", "عندها سؤال ليك: تعرفها قد إيه؟ 🧠"], en: ["Us", "How well do you know me? A new question 🧠"] },
   koko: { ar: ["Us", "كوكو جايبلك رسالة 🦜💌"], en: ["Us", "Koko has a message for you 🦜💌"] },
+  memory: { ar: ["Us", "ذكرى جديدة ليكم 📷"], en: ["Us", "A new memory 📷"] },
+  daily: { ar: ["Us", "جاوب على سؤال اليوم، دورك 💭"], en: ["Us", "Answered today's question, your turn 💭"] },
+  daily_f: { ar: ["Us", "جاوبت على سؤال اليوم، دورك 💭"], en: ["Us", "Answered today's question, your turn 💭"] },
 };
 
 Deno.serve(async (req) => {
@@ -75,10 +102,17 @@ Deno.serve(async (req) => {
     const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const auth = req.headers.get("Authorization") ?? "";
     const admin = createClient(url, service);
+    // declined from the iPhone's call screen
+    const q = new URL(req.url).searchParams, no = q.get("no");
+    if (no) {
+      if (!/^[0-9a-f-]{36}$/.test(no) || q.get("k") !== (await mark(no))) return new Response("no", { status: 403, headers: cors });
+      await admin.from("calls").update({ status: "declined", ended_at: new Date().toISOString() }).eq("id", no).eq("status", "ringing");
+      return new Response("ok", { headers: cors });
+    }
     const { data: u } = await admin.auth.getUser(auth.replace("Bearer ", ""));
     if (!u?.user) return new Response("no", { status: 401, headers: cors });
     const me = u.user.id;
-    const { data: profs } = await admin.from("profiles").select("id, lang, gender");
+    const { data: profs } = await admin.from("profiles").select("id, name, partner_nick, lang, gender");
     if (!profs?.some((p) => p.id === me)) return new Response("no", { status: 401, headers: cors }); // only the two of you
 
     const { type = "message", tag } = await req.json().catch(() => ({}));
@@ -99,7 +133,25 @@ Deno.serve(async (req) => {
     const { count } = await admin.from("messages").select("id", { count: "exact", head: true }).eq("sender", me).eq("deleted", false).is("seen_at", null);
     const badge = Math.max(1, count ?? 1);
 
+    // a call: phones that can ring like a phone get that, and no ordinary notification next to it
+    const callId = /^call-([0-9a-f-]{36})$/.exec(tag ?? "")?.[1], ring = type === "call" || type === "video", rings = new Set<string>();
+    if (callId && (ring || type === "missed")) {
+      const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+      for (const s of (subs ?? []).filter((x) => x.sub.voip)) {
+        const p = profs?.find((x) => x.id === s.owner), my = profs?.find((x) => x.id === me);
+        const data: Record<string, string> = ring
+          ? { what: "ring", id: callId, kind: type === "video" ? "video" : "audio", name: p?.partner_nick || my?.name || "Us", no: `${url}/functions/v1/push?no=${callId}&k=${await mark(callId)}`, auth: anon }
+          : { what: "stop", id: callId, name: p?.partner_nick || my?.name || "Us" };
+        try {
+          const st = await sendVoip(s.sub.voip, data);
+          if (st === 200) rings.add(s.owner);
+          if (st === 410) await admin.from("push_subs").delete().eq("endpoint", s.endpoint);
+        } catch (_) { /* the ordinary notification goes out below */ }
+      }
+    }
+
     for (const s of subs ?? []) {
+      if (s.sub.voip || (ring && rings.has(s.owner))) continue;
       const t = (meFemale && TEXTS[type + "_f"]) || TEXTS[type] || TEXTS.message;
       const [title, body] = t[langOf(s.owner)];
       const payload = JSON.stringify({ title, body, type, tag: tag ?? type });

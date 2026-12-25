@@ -1,5 +1,9 @@
 import UIKit
 import Capacitor
+import WidgetKit
+
+// lives here and not in UsNative.swift: a file that uses both WidgetKit and PhotosUI loses sight of the photo picker (Xcode 26)
+func refreshWidget() { WidgetCenter.shared.reloadAllTimelines() }
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -7,7 +11,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        UsCalls.shared.start() // ready to ring, also when iOS opens the app just for a call
         return true
     }
 

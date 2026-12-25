@@ -80,36 +80,41 @@ U.screens.memories = async (v) => {
   const { data, error } = await U.sb.from('memories').select('*').order('day', { ascending: false }).order('created_at', { ascending: false });
   const ml = $('#ml', v); if (!v.isConnected) return;
   if (error) { ml.innerHTML = `<div class="card center muted">${t('offline')}</div>`; return; }
-  ml.innerHTML = (data || []).length ? data.map((m) => `<div class="mem" data-id="${m.id}">${m.photo ? `<img data-media="${h(m.photo)}" alt="">` : ''}
+  const pic = (m) => (!m.photo ? '' : Viewer.isVideo(m.photo) ? Viewer.coverHtml(m.photo) : `<img data-media="${h(m.photo)}" alt="">`);
+  ml.innerHTML = (data || []).length ? data.map((m) => `<div class="mem" data-id="${m.id}">${pic(m)}
       <div class="in"><div class="timeline-date">${U.fmtDate(m.day)}</div><h3>${h(m.title)}</h3>${m.note ? `<div class="muted" style="white-space:pre-wrap">${h(m.note)}</div>` : ''}</div></div>`).join('')
     : `<div class="card center muted">${t('noMemories')}</div>`;
   U.fillMedia(ml);
-  $$('.mem', ml).forEach((el) => (el.onclick = () => memoryForm(data.find((m) => m.id === +el.dataset.id))));
+  // the photo opens big, the words open the memory to edit it
+  $$('.mem', ml).forEach((el) => (el.onclick = (e) => { const m = data.find((x) => x.id === +el.dataset.id); if (m.photo && e.target.closest('img, .vd')) return Viewer.open({ path: m.photo, who: m.title, at: m.day, day: true, mem: false }); memoryForm(m); }));
   let wait = null; const re = () => { clearTimeout(wait); wait = setTimeout(() => U.tab === 'memories' && U.go('memories'), 500); }; // many changes at once redraw once
   U.on('db:memories', re); U.onLeave(() => { clearTimeout(wait); U.off('db:memories', re); }, v);
 };
-function memoryForm(m) {
-  let photo = m ? m.photo : null, file = null;
+// pre: { from, day } a photo or video from the chat to keep
+function memoryForm(m, pre) {
+  let photo = m ? m.photo : null, file = null, from = pre && pre.from;
   U.sheet(`<h3>${m ? t('edit') : t('addMemory')}</h3><div class="col">
     <input id="mt" placeholder="${t('title')}" value="${h(m ? m.title : '')}">
     <textarea id="mn" rows="3" placeholder="${t('note')}">${h(m ? m.note || '' : '')}</textarea>
-    <input id="md" type="date" value="${m ? m.day : U.day()}">
-    <button class="btn ghost" id="mp">📷 ${t('choosePhoto')}</button><div id="mpv" class="muted"></div>
+    <input id="md" type="date" value="${m ? m.day : (pre && pre.day) || U.day()}">
+    ${from ? `<div class="mem-pre">${Viewer.isVideo(from) ? Viewer.coverHtml(from) : `<img data-media="${h(from)}" alt="">`}</div>` : `<button class="btn ghost" id="mp">📷 ${t('choosePhoto')}</button>`}<div id="mpv" class="muted"></div>
     <button class="btn" id="ms">${t('save')}</button>${m ? `<button class="btn ghost" id="mx" style="color:var(--bad)">${t('delete')}</button>` : ''}</div>`, (s, close) => {
-    $('#mp', s).onclick = async () => { file = await U.pickImage(); if (file) $('#mpv', s).textContent = '✓ ' + file.name; };
+    if (from) { U.fillMedia(s); $('#mt', s).focus(); }
+    else $('#mp', s).onclick = async () => { file = await U.pickImage(); if (file) $('#mpv', s).textContent = '✓ ' + file.name; };
     $('#ms', s).onclick = async () => {
       const title = $('#mt', s).value.trim(); if (!title) return $('#mt', s).focus();
       const btn = $('#ms', s), was = m && m.photo; btn.disabled = true; btn.textContent = t('loading');
       try {
         if (file) { photo = await U.upload(await U.compress(file, 2000, 0.85), 'memories', 'jpg'); file = null; }
+        if (from) { photo = await U.copyMedia(from, 'memories'); from = null; } // its own copy: deleting the message doesn't lose it
         const row = { title, note: $('#mn', s).value.trim() || null, day: $('#md', s).value || U.day(), photo };
         const r = m ? await U.sb.from('memories').update(row).eq('id', m.id) : await U.sb.from('memories').insert(row);
         if (r.error) throw r.error;
       } catch (e) { btn.disabled = false; btn.textContent = t('save'); return U.toast(t('saveFailed'), 3500); }
-      if (was && was !== photo) U.sb.storage.from('media').remove([was]);
-      close(); U.again('memories');
+      if (was && was !== photo) U.dropMedia([was]);
+      if (!m) U.push('memory'); close(); if (pre) U.toast(t('savedMemory')); U.again('memories');
     };
-    const x = $('#mx', s); if (x) x.onclick = async () => { if (!(await U.askDel())) return; const { error } = await U.sb.from('memories').delete().eq('id', m.id); if (error) return U.toast(t('offline')); if (m.photo) U.sb.storage.from('media').remove([m.photo]); close(); U.again('memories'); };
+    const x = $('#mx', s); if (x) x.onclick = async () => { if (!(await U.askDel())) return; const { error } = await U.sb.from('memories').delete().eq('id', m.id); if (error) return U.toast(t('offline')); if (m.photo) U.dropMedia([m.photo]); close(); U.again('memories'); };
   });
 }
 
@@ -236,7 +241,7 @@ U.screens.letters = async (v) => {
     const l = data.find((x) => x.id === +el.dataset.id);
     // opened just now: the seal opens here without waiting for the server
     if (l.author !== U.uid && !l.opened_at) { l.opened_at = new Date().toISOString(); U.sb.from('letters').update({ opened_at: l.opened_at }).eq('id', l.id).then(() => {}, () => {}); $('.seal', el).classList.add('open'); $('.muted', el).textContent = t('opened'); }
-    U.sheet(`<h3>${h(l.title)}</h3><div style="white-space:pre-wrap;line-height:1.7;font-size:17px">${h(l.body)}</div>${l.author === U.uid ? `<button class="btn ghost" id="ld" style="margin-top:14px;color:var(--bad)">${t('delete')}</button>` : ''}`, (s, close) => {
+    U.sheet(`<h3><bdi>${h(l.title)}</bdi></h3><div class="own" style="white-space:pre-wrap;line-height:1.7;font-size:17px">${h(l.body)}</div>${l.author === U.uid ? `<button class="btn ghost" id="ld" style="margin-top:14px;color:var(--bad)">${t('delete')}</button>` : ''}`, (s, close) => {
       const d = $('#ld', s); if (d) d.onclick = async () => { if (!(await U.askDel())) return; const { error: e2 } = await U.sb.from('letters').delete().eq('id', l.id); if (e2) return U.toast(t('offline')); close(); U.again('letters'); };
     });
   }));

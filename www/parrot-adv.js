@@ -56,6 +56,8 @@ const ParrotAdv = (window.ParrotAdv = {
   eps() { const out = []; this.WORLDS.forEach((w, wi) => w.eps.forEach((e, ei) => out.push(Object.assign({ w, wi, ei, n: out.length, id: `${w.id}${ei + 1}` }, e)))); return out; },
   A(s = Parrot.st) { s.adv = s.adv || {}; s.adv.stars = s.adv.stars || {}; s.adv.duo = s.adv.duo || {}; return s.adv; },
   unlocked(ep, s) { return ep.n === 0 || (this.A(s).stars[this.eps()[ep.n - 1].id] || 0) > 0; },
+  // the other one played their part of a level for two and it is my turn now
+  waitsForMe(s, ep) { const d = ep && ep.duo && this.A(s).duo[ep.id]; return !!(d && d[U.uid] == null && Object.keys(d).length); },
   current(s) { return this.eps().find((e) => !(this.A(s).stars[e.id] > 0)) || null; },
   totalStars(s) { return Object.values(this.A(s).stars).reduce((a, b) => a + b, 0); },
   starsFor(ep, score) {
@@ -88,7 +90,7 @@ const ParrotAdv = (window.ParrotAdv = {
     const c = this.ctx; if (!c) return;
     const A = this.A(c.st), ep = this.current(c.st);
     let el = c.room.querySelector('.adv-ev');
-    const waitingOnMe = ep && ep.duo && A.duo[ep.id] && A.duo[ep.id][U.uid] == null && Object.keys(A.duo[ep.id]).length;
+    const waitingOnMe = this.waitsForMe(c.st, ep);
     const show = ep && !Parrot.asleep() && !(c.away && c.away(true)) && (waitingOnMe || Date.now() > (A.next || 0));
     if (!show) { if (el) el.remove(); return; }
     if (el) return;

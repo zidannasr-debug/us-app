@@ -132,7 +132,7 @@ const Chat = (window.Chat = {
       if (has && Date.now() - (this._lastTyping || 0) > 2000) { this._lastTyping = Date.now(); U.send('typing'); }
     };
     $('#cSend').onclick = () => this.sendText();
-    $('#cPh').onclick = () => this.sendImage();
+    $('#cPh').onclick = () => this.sendMedia();
     $('#cMic').onclick = () => this.toggleRec();
     $('#cAud').onclick = () => Calls.start('audio');
     $('#cVid').onclick = () => Calls.start('video');
@@ -148,12 +148,19 @@ const Chat = (window.Chat = {
     box.addEventListener('load', () => { if (this.stick) box.scrollTop = box.scrollHeight; }, true);
     // the keyboard opening makes the chat shorter: keep the last message in view
     if (window.ResizeObserver) new ResizeObserver(() => { if (this.stick) box.scrollTop = box.scrollHeight; }).observe(box);
+    // hold a message for its menu; a tap on a photo or video opens it
+    let hold = null, held = false, hx = 0, hy = 0; const drop = () => { clearTimeout(hold); hold = null; };
+    box.addEventListener('pointerdown', (e) => { held = false; drop(); const m = e.target.closest('.msg'); if (!m || e.target.closest('audio, a, button') || m.classList.contains('fail')) return; hx = e.clientX; hy = e.clientY; hold = setTimeout(() => { held = true; U.haptic('light'); this.menu(+m.dataset.id); }, 420); });
+    box.addEventListener('pointermove', (e) => { if (hold && Math.hypot(e.clientX - hx, e.clientY - hy) > 8) drop(); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => box.addEventListener(ev, drop)); box.oncontextmenu = (e) => e.preventDefault();
     box.onclick = (e) => {
+      if (held) { held = false; return; }
       const x = e.target, mk = x.closest('[data-makeup]'), q = x.closest('.quote'), m = x.closest('.msg');
       if (mk) return this.makeUp(+mk.dataset.makeup);
       if (x.closest('a') || x.tagName === 'AUDIO' || !m) return;
       if (q) return this.jump(+q.dataset.to);
       if (m.classList.contains('fail')) return this.failMenu(m.dataset.id);
+      if (x.closest('.ph, .vd')) return this.view(+m.dataset.id);
       this.menu(+m.dataset.id);
     };
     U.onLeave(() => { this.open = false; this.stopRec(true); if (!this.newestLoaded) { this.msgs = this.pending(); this.newestLoaded = true; } });
@@ -213,10 +220,11 @@ const Chat = (window.Chat = {
     pb.innerHTML = `${I('pin', 16)}<span class="grow">${h(this.preview(pins[pins.length - 1]))}</span>${pins.length > 1 ? `<b>${pins.length}</b>` : ''}`; pb.onclick = () => this.showPins();
   },
 
+  gone(m) { return /^old:/.test(m.body || '') ? t('oldMedia') : t('deleted'); }, // dropped by the server to make room, not by one of you
   preview(m) {
     if (!m) return '';
-    if (m.deleted) return t('deleted');
-    return { image: '📷 ' + t('photo'), voice: '🎤 ' + t('voice'), miss: '❤️', upset: '😤', makeup: '🤗' }[m.kind] || (m.body || '').slice(0, 80);
+    if (m.deleted) return this.gone(m);
+    return { image: '📷 ' + t('photo'), video: '🎥 ' + t('video'), voice: '🎤 ' + t('voice'), miss: '❤️', upset: '😤', makeup: '🤗' }[m.kind] || (m.body || '').slice(0, 80);
   },
   // links in a message open in Safari
   linked(txt) { return String(txt || '').split(/((?:https?:\/\/|www\.)[^\s<]+[^\s<.,:;!?،؛؟)\]}"'])/i).map((x, i) => (i % 2 ? `<a href="${h(/^www/i.test(x) ? 'https://' + x : x)}" target="_blank" rel="noopener noreferrer" dir="ltr">${h(x)}</a>` : h(x))).join(''); },
@@ -224,11 +232,12 @@ const Chat = (window.Chat = {
   parts(m, byId, tail, gs) {
     const mine = m.sender === U.uid;
     const reacts = Object.values(m.reactions || {});
-    const cls = ['msg', mine ? 'me' : 'them', tail ? 'tail' : '', gs ? 'gs' : '', ['miss', 'upset', 'makeup'].includes(m.kind) ? 'miss' : '', m.kind === 'image' && !m.deleted ? 'media' : '', m.deleted ? 'del' : '', m._fail ? 'fail' : '', reacts.length ? 'has-react' : ''].filter(Boolean).join(' ');
+    const cls = ['msg', mine ? 'me' : 'them', tail ? 'tail' : '', gs ? 'gs' : '', ['miss', 'upset', 'makeup'].includes(m.kind) ? 'miss' : '', ['image', 'video'].includes(m.kind) && !m.deleted ? 'media' : '', m.deleted ? 'del' : '', m._fail ? 'fail' : '', reacts.length ? 'has-react' : ''].filter(Boolean).join(' ');
     const src = m._url ? `src="${m._url}"` : `data-media="${h(m.body)}"`;
     let b;
-    if (m.deleted) b = t('deleted');
+    if (m.deleted) b = this.gone(m);
     else if (m.kind === 'image') b = `<img class="ph" ${src} alt="${t('photo')}">`;
+    else if (m.kind === 'video') b = Viewer.coverHtml(m._name || m.body, m._cover) + (m._tmp && !m._fail ? '<span class="vd-up"><svg viewBox="0 0 36 36" width="46" height="46"><circle cx="18" cy="18" r="15.5"/><circle class="p" cx="18" cy="18" r="15.5" pathLength="100"/></svg></span>' : '');
     else if (m.kind === 'voice') b = `<audio controls preload="none" ${src}></audio>`;
     else if (m.kind === 'miss') b = `<span class="h">❤️</span>${h(m.body || '')}`;
     else if (m.kind === 'upset') b = `<span class="h">😤</span>${h(m.body || '')}${!mine && !this.madeUp(m, byId) ? `<button class="btn small" data-makeup="${m.id}" style="margin:8px auto 0">${t('makeUp')}</button>` : ''}`;
@@ -276,10 +285,10 @@ const Chat = (window.Chat = {
   loadOut() { try { this.out = JSON.parse(localStorage.getItem('us_outbox') || '[]').filter((m) => m.sender === U.uid).map((m) => Object.assign(m, { _tmp: true, _busy: false, _fail: true })); } catch (e) { this.out = []; } this.msgs = this.msgs.filter((m) => !m._tmp).concat(this.out); },
   saveOut() { try { localStorage.setItem('us_outbox', JSON.stringify(this.out.filter((m) => !m._blob))); } catch (e) {} },
   pending() { return this.out.slice(); },
-  insert(kind, body, reply, blob, ext) {
+  insert(kind, body, reply, blob, ext, extra) {
     const real = this.msgs.filter((m) => !m._tmp);
     const m = { id: 'tmp' + Date.now() + Math.random().toString(36).slice(2, 5), _tmp: true, sender: U.uid, kind, body, reply_to: reply || this.replyTo || null, reactions: {}, created_at: new Date().toISOString(), after: real.length ? real[real.length - 1].id : 0 };
-    if (blob) Object.assign(m, { _blob: blob, _ext: ext, _url: URL.createObjectURL(blob) });
+    if (blob) Object.assign(m, { _blob: blob, _ext: ext, _url: URL.createObjectURL(blob) }, extra);
     this.setReply(null);
     this.out.push(m); this.saveOut();
     if (this.newestLoaded) { this.msgs.push(m); this.render(true); } else this.toEnd();
@@ -290,7 +299,7 @@ const Chat = (window.Chat = {
     if (m._fail) { m._fail = false; if (this.open) this.render(false); }
     let row = null, error = null;
     try {
-      if (m._blob && !m.body) { m.body = await U.upload(m._blob, 'chat', m._ext); U.mediaCache[m.body] = { url: m._url, exp: Date.now() + 864e5 }; }
+      if (m._blob && !m.body) { m.body = m.kind === 'video' ? await this.upVideo(m) : await U.upload(m._blob, 'chat', m._ext); U.mediaCache[m.body] = { url: m._url, exp: Date.now() + 864e5 }; }
       const r = await U.sb.from('messages').insert({ kind: m.kind, body: m.body, reply_to: m.reply_to }).select().single(); row = r.data; error = r.error;
     } catch (e) { error = e; }
     m._busy = false;
@@ -300,7 +309,7 @@ const Chat = (window.Chat = {
     if (this.open) this.render(true);
     this.cache();
     U.push(['miss', 'upset', 'makeup'].includes(m.kind) ? m.kind : 'message');
-    if (window.Parrot && ['text', 'image', 'voice'].includes(m.kind)) Parrot.chatted().catch(() => {});
+    if (window.Parrot && ['text', 'image', 'video', 'voice'].includes(m.kind)) Parrot.chatted().catch(() => {});
     return true;
   },
   done(m) { this.out = this.out.filter((x) => x !== m && x.id !== m.id); this.msgs = this.msgs.filter((x) => x.id !== m.id); this.saveOut(); },
@@ -333,9 +342,39 @@ const Chat = (window.Chat = {
     inp.value = ''; inp.oninput(); inp.focus();
     this.insert('text', txt);
   },
-  async sendImage() {
-    const f = await U.pickImage(); if (!f) return;
-    try { await this.insert('image', null, null, await U.compress(f), 'jpg'); } catch (e) { U.toast(t('error')); }
+  // a photo or a video. On the iPhone app the phone itself makes the video smaller first
+  async sendMedia() {
+    if (P.UsNative) return U.sheet(`<div class="menu"><button data-s="library">${t('fromLibrary')}${I('photo', 22)}</button><button data-s="camera">${t('fromCamera')}${I('camera', 22)}</button></div>`, (s, close) => {
+      $$('[data-s]', s).forEach((b) => (b.onclick = () => { close(); this.pickNative(b.dataset.s); }));
+    });
+    const f = await U.pickFile('image/*,video/*'); if (f) await this.sendFile(f);
+  },
+  async pickNative(source) {
+    let note = null; const say = (p) => { const x = p >= 1 ? '' : ` ${Math.round(p * 100)}%`; if (!note) { note = document.createElement('div'); note.id = 'busy'; document.body.appendChild(note); } note.textContent = t('videoPrep') + x; };
+    const on = P.UsNative.addListener('pickProgress', (e) => say(e.p || 0));
+    try {
+      const r = await P.UsNative.pick({ source }); if (!r || !r.path) return;
+      const blob = await (await fetch(Capacitor.convertFileSrc(r.path))).blob();
+      if (r.kind !== 'video') return await this.insert('image', null, null, await U.compress(blob), 'jpg');
+      const cover = await (await fetch(Capacitor.convertFileSrc(r.cover))).blob();
+      await this.sendVideo(new Blob([blob], { type: 'video/mp4' }), { d: r.d, w: r.w, h: r.h, cover: new Blob([cover], { type: 'image/jpeg' }) }, 'mp4');
+    } catch (e) { const m = String((e && e.message) || e || ''); if (!/cancel/i.test(m)) U.toast(/too long|big/i.test(m) ? t('videoBig') : t('error'), 3500); }
+    finally { if (note) note.remove(); Promise.resolve(on).then((x) => x && x.remove && x.remove()); }
+  },
+  async sendFile(f) {
+    try {
+      if (!/^video\//.test(f.type)) return await this.insert('image', null, null, await U.compress(f), 'jpg');
+      if (f.size > this.MAX_VIDEO) return U.toast(t('videoBig'), 4000);
+      U.toast(t('loading')); await this.sendVideo(f, await U.videoInfo(f), f.type.includes('webm') ? 'webm' : 'mp4');
+    } catch (e) { U.toast(t('error')); }
+  },
+  MAX_VIDEO: 48 * 1024 * 1024, // the server takes files up to 50 MB
+  sendVideo(blob, i, ext) { const name = `${U.fileId()}_${Math.round(i.d)}_${i.w}x${i.h}`; return this.insert('video', null, null, blob, ext, { _name: `${name}.${ext}`, _coverBlob: i.cover, _cover: URL.createObjectURL(i.cover) }); },
+  // the cover goes up first, then the video with a ring that fills
+  async upVideo(m) {
+    const name = m._name.replace(/\.\w+$/, ''), show = (p) => { const c = $(`[data-id="${m.id}"] .vd-up .p`); if (c) c.style.strokeDashoffset = 100 - Math.round(p * 100); };
+    if (!m._coverUp) { m._coverUp = await U.upload(m._coverBlob, 'chat', 'jpg', { name }).catch((e) => { if (/exist|duplicate/i.test(String(e && e.message))) return true; throw e; }); if (m._coverUp !== true) U.mediaCache[m._coverUp] = { url: m._cover, exp: Date.now() + 864e5 }; }
+    return U.upload(m._blob, 'chat', m._ext, { name, onProgress: show });
   },
   sendUpset() { return this.insert('upset', LANG === 'ar' && U.me && U.me.gender === 'f' ? STR.ar.upsetMsg_me_f : t('upsetMsg')); },
   async makeUp(id) {
@@ -408,7 +447,7 @@ const Chat = (window.Chat = {
     this.replyTo = id; const bar = $('#replybar'); if (!bar) return;
     if (!id) return bar.classList.add('hidden');
     const m = this.msgs.find((x) => x.id === id);
-    bar.classList.remove('hidden'); bar.innerHTML = `<span class="grow"><b>${t('reply')}</b>${h(this.preview(m))}</span><button id="rx" class="cbtn">${I('x', 18)}</button>`;
+    bar.classList.remove('hidden'); bar.innerHTML = `<span class="grow"><b>${t('reply')}</b><bdi>${h(this.preview(m))}</bdi></span><button id="rx" class="cbtn">${I('x', 18)}</button>`;
     $('#rx').onclick = () => this.setReply(null); $('#cIn').focus();
   },
 
@@ -419,7 +458,7 @@ const Chat = (window.Chat = {
     const emo = ['❤️', '😂', '😍', '😮', '😢', '👍'];
     U.sheet(`<div class="emojis">${emo.map((e) => `<button data-e="${e}">${e}</button>`).join('')}</div>
       <div class="menu">
-        ${m.kind === 'image' ? `<button data-a="view">${t('photo')}${I('eye', 22)}</button>` : ''}
+        ${['image', 'video'].includes(m.kind) ? `<button data-a="view">${t(m.kind === 'video' ? 'watch' : 'zoomPhoto')}${I('eye', 22)}</button><button data-a="mem">${t('toMemories')}${I('photo', 22)}</button>` : ''}
         <button data-a="reply">${t('reply')}${I('reply', 22)}</button>
         ${m.kind === 'text' ? `<button data-a="copy">${t('copy')}${I('copy', 22)}</button>` : ''}
         <button data-a="pin">${m.pinned ? t('unpin') : t('pin')}${I('pin', 22)}</button>
@@ -435,24 +474,23 @@ const Chat = (window.Chat = {
         if (a === 'reply') this.setReply(id);
         if (a === 'copy') U.copy(m.body);
         if (a === 'pin') { const { error } = await U.sb.from('messages').update({ pinned: !m.pinned }).eq('id', id); if (error) U.toast(t('offline')); }
-        if (a === 'view') this.viewImage(m.body);
+        if (a === 'view') this.view(id);
+        if (a === 'mem') memoryForm(null, { from: m.body, day: U.day(new Date(m.created_at)) });
         if (a === 'del' && (await U.askDel())) {
           const { error } = await U.sb.from('messages').update({ deleted: true, body: null, pinned: false }).eq('id', id);
           if (error) return U.toast(t('offline'));
-          if (m.kind === 'image' || m.kind === 'voice') U.sb.storage.from('media').remove([m.body]);
+          if (['image', 'voice', 'video'].includes(m.kind)) U.dropMedia([m.body]);
         }
       }));
     });
   },
-  async viewImage(path) {
-    const url = await U.mediaUrl(path);
-    const el = document.createElement('div'); el.className = 'sheet-bg'; el.style.alignItems = 'center'; el.style.background = '#000';
-    el.innerHTML = `<img src="${url}" style="max-width:100%;max-height:100%;margin:auto">`; el.onclick = () => el.remove();
-    document.body.appendChild(el);
+  view(id) {
+    const m = this.msgs.find((x) => x.id === id); if (!m || m.deleted || m._tmp) return;
+    return Viewer.open({ path: m.body, who: m.sender === U.uid ? t('you') : U.partnerName(), at: m.created_at, menu: () => this.menu(id) });
   },
   showPins() {
     const pins = this.pins;
-    U.sheet(`<h3>${t('pinned')}</h3><div class="menu two">${pins.map((m) => `<button data-id="${m.id}">${h(this.preview(m))}<div class="muted">${U.fmtDate(m.created_at)}</div></button>`).join('')}</div>`, (s, close) => {
+    U.sheet(`<h3>${t('pinned')}</h3><div class="menu two">${pins.map((m) => `<button data-id="${m.id}"><bdi>${h(this.preview(m))}</bdi><div class="muted">${U.fmtDate(m.created_at)}</div></button>`).join('')}</div>`, (s, close) => {
       $$('[data-id]', s).forEach((b) => (b.onclick = () => { close(); this.jump(+b.dataset.id); }));
     });
   },
@@ -463,7 +501,7 @@ const Chat = (window.Chat = {
       q.oninput = () => { clearTimeout(tm); tm = setTimeout(async () => {
         const v = q.value.trim(); if (v.length < 2) return ($('#sr', s).innerHTML = '');
         const { data } = await U.sb.from('messages').select('id, body, created_at, sender').eq('kind', 'text').eq('deleted', false).ilike('body', `%${v}%`).order('created_at', { ascending: false }).limit(40);
-        $('#sr', s).innerHTML = (data || []).length ? data.map((m) => `<button data-id="${m.id}" data-at="${m.created_at}">${h(m.body.slice(0, 120))}<div class="muted"><bdi>${m.sender === U.uid ? t('you') : h(U.partnerName())}</bdi> · ${U.fmtDate(m.created_at)}</div></button>`).join('') : `<div class="muted center">${t('noResults')}</div>`;
+        $('#sr', s).innerHTML = (data || []).length ? data.map((m) => `<button data-id="${m.id}" data-at="${m.created_at}"><bdi>${h(m.body.slice(0, 120))}</bdi><div class="muted"><bdi>${m.sender === U.uid ? t('you') : h(U.partnerName())}</bdi> · ${U.fmtDate(m.created_at)}</div></button>`).join('') : `<div class="muted center">${t('noResults')}</div>`;
         $$('[data-id]', s).forEach((b) => (b.onclick = async () => {
           close(); this.goTo(+b.dataset.id, b.dataset.at);
         }));

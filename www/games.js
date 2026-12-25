@@ -51,7 +51,7 @@ U.on('game:invite', (p) => {
 // ================= HUB =================
 U.screens.games = (v) => {
   const g = [['uno', 'cards', 'red', t('uno')], ['ludo', 'dice', 'indigo', t('ludo')], ['draw', 'brush', 'pink', t('drawTogether')], ['xo', 'grid', 'orange', t('xo')], ['rps', 'scissors', 'red', t('rps')], ['daily', 'bubbleQ', 'teal', t('daily')], ['quiz', 'brain', 'purple', t('quiz')]];
-  v.innerHTML = `${U.title(t('games'), 'more')}<div class="group">${g.map(([k, ic, col, l]) => `<button class="cell" data-k="${k}"><span class="sq" style="background:var(--${col})">${I(ic)}</span><span class="grow">${l}</span>${I('chevron', 18, 'chev')}</button>`).join('')}</div>`;
+  v.innerHTML = `${U.title(t('games'), 'more')}<div class="group">${g.map(([k, ic, col, l]) => `<button class="cell" data-k="${k}"><span class="sq" style="background:var(--${col})">${I(ic)}</span><span class="grow">${l}</span>${window.News ? News.mark(k) : ''}${I('chevron', 18, 'chev')}</button>`).join('')}</div>`;
   $$('.cell', v).forEach((b) => (b.onclick = () => { if (!U.partner) U.toast(t('noPartner'), 3000); U.go(b.dataset.k); }));
 };
 
@@ -131,25 +131,48 @@ U.screens.rps = async (v) => {
 };
 
 // ================= QUESTION OF THE DAY =================
+// one question a day, the same on both phones (the day changes at the same moment for the two of you).
+// Old answers are matched to their question by the date, so to add questions one day keep these 90 and start a new list from a date
+const Daily = (window.Daily = {
+  today() { return new Date().toISOString().slice(0, 10); },
+  question(day) { const l = LANG === 'ar' && U.me && U.me.gender === 'f' ? DAILY_Q.ar_f : DAILY_Q[LANG]; return l[Math.floor(Date.parse(day) / 86400000) % l.length]; },
+});
 U.screens.daily = async (v) => {
-  const today = new Date().toISOString().slice(0, 10);
-  const idx = Math.floor(Date.now() / 86400000) % DAILY_Q.ar.length;
-  const q = (LANG === 'ar' && U.me && U.me.gender === 'f' ? DAILY_Q.ar_f : DAILY_Q[LANG])[idx];
+  let today = Daily.today(), old = [], end = false, busy = false;
+  v.innerHTML = `${U.title(t('daily'), 'games')}<div id="dt"></div><div id="dold"></div>`;
+  const pair = (mine, theirs) => `<div class="da"><small>${t('yourAnswer')}</small><div>${h(mine.answer)}</div></div><div class="da"><small>${h(U.partnerName())}</small><div>${theirs ? h(theirs.answer) : `<span class="muted">${t('notAnswered')}</span>`}</div></div>`;
   const load = async () => {
+    today = Daily.today();
     const { data, error } = await U.sb.from('daily_answers').select('*').eq('day', today);
-    if (!v.isConnected) return;
-    if (error) { v.innerHTML = `${U.title(t('daily'), 'games')}<div class="card center muted">${t('offline')}</div>`; return; }
+    const box = $('#dt', v); if (!v.isConnected) return;
+    if (error) { box.innerHTML = `<div class="card center muted">${t('offline')}</div>`; return; }
     const typed = $('#da', v) ? $('#da', v).value : ''; // the page can refresh while you are writing
     const mine = (data || []).find((a) => a.author === U.uid), theirs = (data || []).find((a) => a.author !== U.uid);
-    v.innerHTML = `${U.title(t('daily'), 'games')}<div class="card"><h3 style="font-size:19px;line-height:1.5">${h(q)}</h3></div>
-      ${mine ? `<div class="card"><div class="muted">${t('yourAnswer')}</div><div style="white-space:pre-wrap">${h(mine.answer)}</div></div>
-        <div class="card"><div class="muted">${h(U.partnerName())}</div><div style="white-space:pre-wrap">${theirs ? h(theirs.answer) : `<span class="muted">${t('notAnswered')}</span>`}</div></div>`
-      : `<div class="card col"><textarea id="da" rows="4" placeholder="${t('yourAnswer')}"></textarea><button class="btn" id="ds">${t('send')}</button><div class="muted center">${t('hiddenAnswer')}</div></div>`}`;
+    box.innerHTML = `<div class="card dq"><h3>${h(Daily.question(today))}</h3>${mine ? pair(mine, theirs) : ''}</div>
+      ${mine ? '' : `<div class="card col"><textarea id="da" rows="4" placeholder="${t('yourAnswer')}"></textarea><button class="btn" id="ds">${t('send')}</button><div class="muted center">${t('hiddenAnswer')}</div></div>`}`;
     const b = $('#ds', v); if (!b) return; $('#da', v).value = typed;
-    b.onclick = async () => { const a = $('#da', v).value.trim(); if (!a) return; b.disabled = true; const { error: e2 } = await U.sb.from('daily_answers').insert({ day: today, answer: a }); if (e2 && !/duplicate|unique/i.test(e2.message)) { b.disabled = false; return U.toast(t('saveFailed'), 3500); } $('#da', v).value = ''; load(); };
+    b.onclick = async () => {
+      const a = $('#da', v).value.trim(); if (!a) return; b.disabled = true;
+      const { error: e2 } = await U.sb.from('daily_answers').insert({ day: today, answer: a }); if (e2 && !/duplicate|unique/i.test(e2.message)) { b.disabled = false; return U.toast(t('saveFailed'), 3500); }
+      // the other phone can't read my answer before answering, but it may know that I answered
+      U.setSetting('daily:' + U.uid, today).then(() => {}, () => {}); U.push('daily'); $('#da', v).value = ''; load();
+    };
+  };
+  // ---- the days before: a question with your two answers ----
+  const past = async () => {
+    if (busy || end) return; busy = true;
+    const last = old.length ? old[old.length - 1].day : today, { data, error } = await U.sb.from('daily_answers').select('*').lt('day', last).order('day', { ascending: false }).limit(60);
+    busy = false; const box = $('#dold', v); if (error || !v.isConnected) return;
+    const by = {}; (data || []).forEach((r) => ((by[r.day] = by[r.day] || {})[r.author === U.uid ? 'me' : 'them'] = r));
+    let days = Object.keys(by).sort().reverse(); end = (data || []).length < 60;
+    if (!end) days = days.slice(0, -1); // the oldest day may be cut in half: it comes with the next lot
+    old = old.concat(days.filter((d) => by[d].me).map((d) => ({ day: d, ...by[d] })));
+    if (!old.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `<h2>${t('dailyPast')}</h2>${old.map((x) => `<div class="card dq old"><div class="timeline-date">${U.fmtDate(x.day)}</div><h3>${h(Daily.question(x.day))}</h3>${pair(x.me, x.them)}</div>`).join('')}${end ? '' : `<button class="btn ghost" id="dm" style="margin-top:12px">${t('dailyMore')}</button>`}`;
+    const m = $('#dm', v); if (m) m.onclick = past;
   };
   U.on('db:daily_answers', load); U.onLeave(() => U.off('db:daily_answers', load), v);
-  return load();
+  await load(); return past();
 };
 
 // ================= HOW WELL DO YOU KNOW ME =================

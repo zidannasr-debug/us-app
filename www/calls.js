@@ -11,10 +11,13 @@ const Calls = (window.Calls = {
     U.on('call:ice', (p) => this.onIce(p));
     U.on('call:decline', (p) => this.isCur(p) && this.finish('declined'));
     U.on('call:cancel', (p) => this.isCur(p) && this.finish('missed', true));
+    U.on('call:got', (p) => { if (this.isCur(p)) this.cur.got = true; }); // it is ringing on the other phone
+    // "decline" pressed on the iPhone's own call screen while the app was closed: the news comes through the database
+    U.on('db:calls', (p) => { const r = p.new || {}, c = this.cur; if (c && r.id === c.id && r.status === 'declined' && c.role === 'caller' && c.state === 'calling') this.finish('declined', true); });
     U.on('call:end', (p) => this.isCur(p) && this.finish('ended', true));
     U.on('connected', () => this.checkPending());
     U.on('resume', () => { this.checkPending(); this.awake(); });
-    this.checkPending();
+    this.ready = true; if (U._ans) this.nativeAnswer(U._ans); else this.checkPending();
     // a call left "ringing" because the app was closed in the middle of it
     U.sb.from('calls').update({ status: 'missed' }).eq('status', 'ringing').eq('caller', U.uid).lt('started_at', new Date(Date.now() - 120000).toISOString()).then(() => {}, () => {});
   },
@@ -58,12 +61,13 @@ const Calls = (window.Calls = {
     const { error } = await U.sb.from('calls').insert({ id, kind, status: 'ringing' });
     if (this.cur !== c) return c.gone ? this.drop(id) : U.sb.from('calls').update({ status: 'missed', ended_at: new Date().toISOString() }).eq('id', id).then(() => {});
     if (error) { U.toast(t('callFailed'), 3500); return this.finish('ended', true); }
-    U.push(kind === 'video' ? 'video' : 'call', 'call-' + id);
+    // with the app open there, it rings by itself; otherwise, or when nothing answers "ringing" quickly, wake their phone
+    c.wakeT = setTimeout(() => { if (this.cur === c && c.state === 'calling' && !c.got) { c.pushed = true; U.push(kind === 'video' ? 'video' : 'call', 'call-' + id); } }, U.online ? 1500 : 0);
     const ring = () => U.send('call:ring', { id, kind });
     ring(); this.cur.ringIv = setInterval(ring, 3000);
     this.cur.ringTone = setInterval(() => U.beep(440, 400), 2500);
     this.cur.timeout = setTimeout(() => {
-      if (this.cur && this.cur.id === id && this.cur.state === 'calling') { U.send('call:cancel', { id }); U.push('missed'); this.finish('missed'); }
+      if (this.cur && this.cur.id === id && this.cur.state === 'calling') { U.send('call:cancel', { id }); U.push('missed', 'call-' + id); this.finish('missed'); }
     }, 45000);
   },
   drop(id) { U.sb.from('calls').delete().eq('id', id).then(() => {}, () => {}); },
@@ -97,7 +101,7 @@ const Calls = (window.Calls = {
       return;
     }
     if (this.seen[p.id]) return;
-    this.seen[p.id] = true;
+    this.seen[p.id] = true; U.send('call:got', { id: p.id });
     const intro = $('#intro'); if (intro) intro.click();
     const c = (this.cur = { id: p.id, kind: p.kind, role: 'callee', state: 'incoming', facing: 'user', pending: [] });
     this.ui();
@@ -105,6 +109,23 @@ const Calls = (window.Calls = {
     tune(); c.ringTone = setInterval(tune, 2200);
     c.timeout = setTimeout(() => { if (this.cur === c && c.state === 'incoming') this.finish('missed', true); }, 45000);
   },
+  // answered on the iPhone's own call screen (the app may have been closed): take the call over from there.
+  // iOS lets go of the microphone only when its call screen is gone, and that waits until our app is on the screen
+  async nativeAnswer(p) {
+    if (this._na === p.id) return; this._na = p.id;
+    for (let i = 0; i < 80 && document.hidden; i++) await new Promise((r) => setTimeout(r, 250));
+    const free = () => (P.UsNative ? P.UsNative.callTaken({ id: p.id }).catch(() => {}) : Promise.resolve());
+    if (this.cur && this.cur.id !== p.id) { U.afterCall(); return free(); }
+    if (!this.cur) {
+      const { data } = await U.sb.from('calls').select('*').eq('id', p.id).maybeSingle();
+      if (!data || data.status !== 'ringing') { await free(); if (data) U.toast(t('missedNow'), 4000); return U.afterCall(); }
+      if (!this.cur) { this.seen[p.id] = true; this.cur = { id: p.id, kind: data.kind, role: 'callee', state: 'incoming', facing: 'user', pending: [] }; this.ui(); }
+    }
+    this.stopRinging(); await free(); await new Promise((r) => setTimeout(r, 400));
+    if (this.isCur(p) && this.cur.state === 'incoming') this.accept();
+  },
+  // hung up or declined there
+  nativeEnd(p) { if (!this.isCur(p)) return; if (this.cur.state === 'incoming') this.decline(); else this.hangup(); },
   giveWay(p) {
     const m = this.cur; this.seen[p.id] = true; this.stopRinging(); m.gone = true; this.drop(m.id);
     const fits = m.local && (p.kind !== 'video' || m.kind === 'video'); // my camera or mic is already open: use it
@@ -115,7 +136,7 @@ const Calls = (window.Calls = {
   },
   async accept() {
     const c = this.cur; if (!c) return;
-    this.stopRinging();
+    this.stopRinging(); if (P.UsNative) P.UsNative.callTaken({ id: c.id }).catch(() => {});
     c.state = 'connecting'; this.ui();
     let local = c.local;
     if (!local) try { local = await this.media(c.kind); } catch (e) { U.toast(U.micErr(e), 3500); return this.cur === c && this.decline(); }
@@ -185,14 +206,15 @@ const Calls = (window.Calls = {
 
   hangup() {
     const c = this.cur; if (!c) return;
-    if (c.state === 'calling') { U.send('call:cancel', { id: c.id }); return this.finish('missed'); }
+    if (c.state === 'calling') { U.send('call:cancel', { id: c.id }); if (c.pushed) U.push('missed', 'call-' + c.id); return this.finish('missed'); }
     U.send('call:end', { id: c.id });
     this.finish('ended');
   },
   stopRinging() { const c = this.cur; if (!c) return; clearInterval(c.ringIv); clearInterval(c.ringTone); clearTimeout(c.timeout); },
   async finish(status, remote) {
     const c = this.cur; if (!c) return;
-    this.stopRinging(); clearInterval(c.timerIv); clearInterval(c.beat); clearInterval(c.accIv); clearTimeout(c.failT); clearTimeout(c.conT); clearTimeout(c.showT);
+    this.stopRinging(); clearInterval(c.timerIv); clearInterval(c.beat); clearInterval(c.accIv); clearTimeout(c.failT); clearTimeout(c.conT); clearTimeout(c.showT); clearTimeout(c.wakeT);
+    if (P.UsNative && c.role === 'callee') P.UsNative.callStop({ id: c.id }).catch(() => {}); // the iPhone's screen stops ringing too
     try { c.pc && c.pc.close(); } catch (e) {}
     c.local && c.local.getTracks().forEach((tr) => tr.stop());
     if (c.wake) c.wake.release().catch(() => {});
@@ -210,6 +232,7 @@ const Calls = (window.Calls = {
     if (status === 'declined' && c.role === 'caller') U.toast(t('declinedCall'));
     if (status === 'missed' && c.role === 'callee') U.toast(t('missedNow'), 4000);
     if (U.bars) U.bars();
+    U.afterCall();
   },
 
   attachLocal() { const v = $('#localVideo'); if (v && this.cur && this.cur.local) { v.srcObject = this.cur.local; v.style.transform = this.cur.facing === 'user' ? '' : 'none'; v.play().catch(() => {}); } },

@@ -87,7 +87,7 @@ U.screens.thoughts = async (v) => {
     <div class="vbody">${h(x.body)}</div><div class="tfoot muted">${I('reply', 16)} ${count(x.id) ? nTxt(count(x.id), 'comment') : t('addComment')}</div></button>`).join('') : `<div class="empty-note">${t('thoughtEmpty')}</div>`;
   const open = (id) => {
     const x = list.find((y) => y.id === id); if (!x) return;
-    const cs = () => comments.filter((c) => c.thought_id === id).map((c) => `<div class="tc ${c.author === U.uid ? 'me' : ''}"><b>${h(Notes.who(c.author))}</b> ${h(c.body)}${c.author === U.uid ? `<button class="link" data-cdel="${c.id}" aria-label="${t('delete')}">${I('trash', 14)}</button>` : ''}</div>`).join('') || `<div class="muted">${t('noComments')}</div>`;
+    const cs = () => comments.filter((c) => c.thought_id === id).map((c) => `<div class="tc ${c.author === U.uid ? 'me' : ''}"><b><bdi>${h(Notes.who(c.author))}</bdi></b> <bdi>${h(c.body)}</bdi>${c.author === U.uid ? `<button class="link" data-cdel="${c.id}" aria-label="${t('delete')}">${I('trash', 14)}</button>` : ''}</div>`).join('') || `<div class="muted">${t('noComments')}</div>`;
     U.sheet(`<div class="vhead"><b>${h(Notes.who(x.author))}</b><span class="muted">${U.ago(x.created_at)}</span></div><div class="vbody big">${h(x.body)}</div>
       <div class="tcomments">${cs()}</div>
       <div class="tcin"><input id="ci" placeholder="${t('commentPh')}"><button class="btn small" id="cs">${t('send')}</button></div>
