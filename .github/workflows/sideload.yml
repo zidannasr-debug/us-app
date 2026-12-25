@@ -29,6 +29,14 @@ jobs:
           node-version: 22
           cache: npm
 
+      # Apple only takes apps built with the iOS 26 tools or newer (since April 2026) and this Mac's default is older.
+      # Stay on 26.x: with Xcode 27 the app needs a newer Capacitor (UIScene) or it won't open.
+      - name: Use the newest Xcode 26
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$X" ] || { echo "::warning::No Xcode 26 here, using the default"; exit 0; }
+          echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"; echo "Using $X"
+
       - name: Install
         run: npm ci
 

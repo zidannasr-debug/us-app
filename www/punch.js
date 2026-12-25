@@ -290,7 +290,7 @@ const Punch = (window.Punch = {
       if (!hit) return;
       const now = performance.now();
       combo = now - lastHit < 700 ? combo + 1 : 1; lastHit = now;
-      const onHead = hit.object === head || hit.object === face;
+      const onHead = hit.object !== base && hit.object !== body && !arms.some((x) => x.g.children[0] === hit.object); // the drawn head or the one made from the photo
       const local = fig.worldToLocal(hit.point.clone());
       const power = (onHead ? 1.5 : 1) * (1 + Math.min(combo, 6) * 0.12);
       tilt.vx -= 2.8 * power * (0.6 + local.y / 4);
@@ -360,7 +360,7 @@ const Punch = (window.Punch = {
     this.voices = [];
     if (!U.partner || typeof ouchList !== 'function') return;
     try {
-      const ac = U._ac || (U._ac = new (window.AudioContext || window.webkitAudioContext)());
+      const ac = U.ac();
       for (const p of await ouchList(U.partner.id)) {
         const url = await U.mediaUrl(p); if (!url) continue;
         const buf = await (await fetch(url)).arrayBuffer();
@@ -381,7 +381,7 @@ const Punch = (window.Punch = {
   // cartoon sounds made on the fly (no files)
   sound(onHead, combo) {
     try {
-      const ac = U._ac || (U._ac = new (window.AudioContext || window.webkitAudioContext)());
+      const ac = U.ac();
       const t0 = ac.currentTime;
       // thump
       const len = 0.18, buf = ac.createBuffer(1, ac.sampleRate * len, ac.sampleRate), d = buf.getChannelData(0);
@@ -406,8 +406,7 @@ const Punch = (window.Punch = {
       else if ('speechSynthesis' in window && Math.random() < (onHead ? 0.4 : 0.15)) {
         const female = U.partner && U.partner.gender === 'f';
         const said = LANG === 'ar' ? ['آه', 'آي', 'آخ', 'يا لهوي'][Math.floor(Math.random() * 4)] : ['ouch', 'ow', 'oof', 'hey'][Math.floor(Math.random() * 4)];
-        const u = new SpeechSynthesisUtterance(said); u.lang = LANG === 'ar' ? 'ar-EG' : 'en-US'; u.rate = 1.3; u.pitch = female ? 1.8 : 1.2; u.volume = 0.9;
-        speechSynthesis.cancel(); speechSynthesis.speak(u);
+        U.speak(said, { rate: 1.3, pitch: female ? 1.8 : 1.2, volume: 0.9 });
       }
     } catch (e) {}
   },
@@ -423,7 +422,7 @@ const Punch = (window.Punch = {
     U.sheet(`<h3>${t('calmNow')}</h3><div class="col">
       <button class="btn" id="fSend">${t('sendUpset')}</button>
       <button class="btn ghost" id="fQuiet">${t('justCalm')}</button></div>`, (s, close) => {
-      $('#fSend', s).onclick = async () => { close(); await Chat.sendUpset(); U.go('chat'); };
+      $('#fSend', s).onclick = async () => { close(); U.go('chat'); Chat.sendUpset(); };
       $('#fQuiet', s).onclick = () => { close(); U.go('home'); };
     });
   },

@@ -6,6 +6,11 @@
 	<string>$(CAPACITOR_DEBUG)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>ar</string>
+		<string>en</string>
+	</array>
 	<key>CFBundleDisplayName</key>
         <string>Us</string>
 	<key>CFBundleExecutable</key>
@@ -49,6 +54,8 @@
 	<string>علشان المكالمات والفويسات</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>علشان تبعت صور وتحط صور في الذكريات</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>علشان تحفظ صور من التطبيق في موبايلك</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>علشان نوريك اتجاه نجمتكم في السما</string>
 	<key>NSMotionUsageDescription</key>

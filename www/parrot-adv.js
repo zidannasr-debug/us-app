@@ -94,9 +94,10 @@ const ParrotAdv = (window.ParrotAdv = {
     if (el) return;
     el = document.createElement('button'); el.className = 'adv-ev';
     el.innerHTML = `<span>${waitingOnMe ? '🤝' : '⚡'}</span><b>${waitingOnMe ? t('advYourTurn') : t('advSomething')}</b>`;
-    el.style.left = (14 + Math.random() * 50) + '%'; el.style.top = (30 + Math.random() * 30) + '%';
+    el.style.top = (30 + Math.random() * 30) + '%';
     el.onclick = (e) => { e.stopPropagation(); el.remove(); this.storyCard(this.current(Parrot.st)); };
     c.room.appendChild(el);
+    el.style.left = Math.round(8 + Math.random() * Math.max(0, c.room.clientWidth - el.offsetWidth - 16)) + 'px'; // anywhere that fits in the room
   },
 
   // ---------- full-screen layer ----------
@@ -109,7 +110,7 @@ const ParrotAdv = (window.ParrotAdv = {
   map() {
     const s = Parrot.st, A = this.A(s), cur = this.current(s), all = this.eps();
     const el = this.layer('adv-map');
-    el.innerHTML = `<div class="adv-top"><button class="overlay-close" id="advX" aria-label="close">${I('x', 18)}</button><b>🗺️ ${t('advTitle')}</b><span class="adv-stars">⭐ ${this.totalStars(s)} / ${all.length * 3}</span></div>
+    el.innerHTML = `<div class="adv-top"><button class="overlay-close" id="advX" aria-label="close">${I('x', 18)}</button><b>🗺️ ${t('advTitle')}</b><span class="adv-stars">⭐ ${frac(this.totalStars(s), all.length * 3)}</span></div>
       <div class="adv-scroll">${this.WORLDS.map((w, wi) => {
         const eps = all.filter((e) => e.wi === wi), done = eps.every((e) => A.stars[e.id] > 0), open = this.unlocked(eps[0], s);
         return `<section class="adv-world ${open ? '' : 'locked'}" style="--a:${w.bg[0]};--b:${w.bg[1]}">
@@ -159,7 +160,7 @@ const ParrotAdv = (window.ParrotAdv = {
     const d = this.A().duo[ep.id] || {}, ids = [U.uid, U.partner ? U.partner.id : 'x'];
     return `<div class="adv-duo">${ids.map((id) => `<div><small>${h(this.pname(id))}</small><b>${d[id] != null ? d[id] : '…'}</b></div>`).join('<span>+</span>')}<span>=</span><div><small>${t('advTotal')}</small><b>${ids.reduce((a, id) => a + (d[id] || 0), 0)}</b></div></div>`;
   },
-  async snooze() { await Parrot.load(); this.A().next = Date.now() + 45 * 60000; await Parrot.save(null); if (this.ctx) this.ctx.st = Parrot.st; this.syncEvent(); },
+  async snooze() { if (!(await Parrot.edit((s) => { this.A(s).next = Date.now() + 45 * 60000; }))) return; if (this.ctx) this.ctx.st = Parrot.st; this.syncEvent(); },
 
   // ---------- playing an episode ----------
   run(ep) {
@@ -209,23 +210,23 @@ const ParrotAdv = (window.ParrotAdv = {
 
   // ---------- results ----------
   async finish(ep, score) {
-    await Parrot.load(); const A = this.A(), was = A.stars[ep.id] || 0;
-    let stars, total = score, waiting = false;
-    if (ep.duo) {
-      const d = (A.duo[ep.id] = A.duo[ep.id] || {}); d[U.uid] = Math.max(d[U.uid] || 0, score);
-      total = Object.values(d).reduce((a, b) => a + b, 0);
-      waiting = Object.keys(d).length < 2;
+    let stars = 0, total = score, waiting = false, better = false, worldDone = false, coins = 0;
+    // worked out on the newest Koko, so two parts finished in the same second still add up
+    const res = await Parrot.act('adv', {}, { mutate: (x, d) => {
+      const A = this.A(x), was = A.stars[ep.id] || 0; total = score; waiting = false;
+      if (ep.duo) {
+        const p = (A.duo[ep.id] = A.duo[ep.id] || {}); p[U.uid] = Math.max(p[U.uid] || 0, score);
+        total = Object.values(p).reduce((a, b) => a + b, 0); waiting = Object.keys(p).length < 2;
+      }
       stars = waiting ? 0 : this.starsFor(ep, total);
-    } else stars = this.starsFor(ep, score);
-    const better = stars > was;
-    const worldDone = better && !was && stars > 0 && ep.ei === 4;
-    const coins = better ? (stars - was) * 15 + (was ? 0 : 10) + (worldDone ? 60 : 0) : 0;
-    const res = await Parrot.act('adv', { joy: stars ? 12 : 4, xp: better ? 10 + stars * 6 : 3, coins }, { mutate: (x) => {
-      const AA = this.A(x); if (ep.duo) { AA.duo[ep.id] = AA.duo[ep.id] || {}; AA.duo[ep.id][U.uid] = Math.max(AA.duo[ep.id][U.uid] || 0, score); }
-      if (better) AA.stars[ep.id] = stars;
-      AA.next = Date.now() + (2 + Math.random() * 2) * 3600e3;
+      better = stars > was; worldDone = better && !was && ep.ei === 4;
+      coins = better ? (stars - was) * 15 + (was ? 0 : 10) + (worldDone ? 60 : 0) : 0;
+      Object.assign(d, { joy: stars ? 12 : 4, xp: better ? 10 + stars * 6 : 3, coins });
+      if (better) A.stars[ep.id] = stars;
+      A.next = Date.now() + (2 + Math.random() * 2) * 3600e3;
       if (worldDone && !x.owned.includes(ep.w.item)) x.owned.push(ep.w.item);
     } });
+    if (res.off) return this.map(); // no internet: nothing was saved, play it again later
     if (this.ctx) { this.ctx.st = res.s; try { this.ctx.panels(); this.ctx.refreshBird(); } catch (e) {} }
     if (ep.duo) U.send('koko:adv', { by: U.uid, ep: ep.id, done: !waiting });
     this.syncEvent();
@@ -241,7 +242,7 @@ const ParrotAdv = (window.ParrotAdv = {
       ${r.waiting ? `<p class="muted">${t('advWaitHint').replace('{p}', h(U.partnerName()))}</p>` : `<div class="adv-bigstars">${[1, 2, 3].map((k) => `<i class="${k <= r.stars ? 'on' : ''}" style="animation-delay:${k * 0.25}s">★</i>`).join('')}</div>`}
       ${ep.g === 'riddle' ? '' : `<div class="adv-goal">${ep.duo ? `${t('advYou')}: <b>${r.score}</b> · ${t('advTotal')}: <b>${r.total}</b>` : `${t('advScore')}: <b>${r.score}</b>`} / ${ep.goal}</div>`}
       ${ep.duo ? this.duoBox(ep) : ''}
-      ${r.coins ? `<div class="pg-coins">+${r.coins} 🪙</div>` : ''}
+      ${r.coins ? `<div class="pg-coins">${plus(r.coins, ' 🪙')}</div>` : ''}
       ${r.worldDone ? `<p class="adv-prizetxt">${t('advPrize')}: ${Parrot.item(ep.w.item).e} <b>${h(t('it_' + ep.w.item))}</b></p>` : ''}
       ${r.worldDone && ep.last ? `<p>${t('advFinale')}</p>` : ''}
       ${!ok && !r.waiting ? `<button class="btn" id="advRetry">${t('advRetry')}</button>` : ''}

@@ -13,8 +13,10 @@ const Calls = (window.Calls = {
     U.on('call:cancel', (p) => this.isCur(p) && this.finish('missed', true));
     U.on('call:end', (p) => this.isCur(p) && this.finish('ended', true));
     U.on('connected', () => this.checkPending());
-    U.on('resume', () => this.checkPending());
+    U.on('resume', () => { this.checkPending(); this.awake(); });
     this.checkPending();
+    // a call left "ringing" because the app was closed in the middle of it
+    U.sb.from('calls').update({ status: 'missed' }).eq('status', 'ringing').eq('caller', U.uid).lt('started_at', new Date(Date.now() - 120000).toISOString()).then(() => {}, () => {});
   },
   isCur(p) { return this.cur && p.id === this.cur.id; },
 
@@ -40,19 +42,22 @@ const Calls = (window.Calls = {
   // ---------- caller ----------
   async start(kind) {
     if (this.cur) return;
+    if (!U.partner) return U.toast(t('noPartner'), 3000);
+    if (navigator.onLine === false) return U.toast(t('offline'));
     const id = crypto.randomUUID();
     this.cur = { id, kind, role: 'caller', state: 'calling', facing: 'user', pending: [] };
     this.ui();
     const c = this.cur;
     let local;
-    try { local = await this.media(kind); } catch (e) { U.toast(t('error')); return this.cur === c && this.finish('ended'); }
+    try { local = await this.media(kind); } catch (e) { U.toast(U.micErr(e), 3500); return this.cur === c && this.finish('ended', true); }
     if (this.cur !== c) return local.getTracks().forEach((tr) => tr.stop()); // hung up while waiting
     c.local = local;
     this.attachLocal();
     c.iceServers = await this.ice();
     if (this.cur !== c) return;
-    await U.sb.from('calls').insert({ id, kind, status: 'ringing' });
-    if (this.cur !== c) return U.sb.from('calls').update({ status: 'missed', ended_at: new Date().toISOString() }).eq('id', id).then(() => {});
+    const { error } = await U.sb.from('calls').insert({ id, kind, status: 'ringing' });
+    if (this.cur !== c) return c.gone ? this.drop(id) : U.sb.from('calls').update({ status: 'missed', ended_at: new Date().toISOString() }).eq('id', id).then(() => {});
+    if (error) { U.toast(t('callFailed'), 3500); return this.finish('ended', true); }
     U.push(kind === 'video' ? 'video' : 'call', 'call-' + id);
     const ring = () => U.send('call:ring', { id, kind });
     ring(); this.cur.ringIv = setInterval(ring, 3000);
@@ -61,39 +66,59 @@ const Calls = (window.Calls = {
       if (this.cur && this.cur.id === id && this.cur.state === 'calling') { U.send('call:cancel', { id }); U.push('missed'); this.finish('missed'); }
     }, 45000);
   },
+  drop(id) { U.sb.from('calls').delete().eq('id', id).then(() => {}, () => {}); },
   async onAccept(p) {
-    if (!this.isCur(p) || this.cur.role !== 'caller' || this.cur.pc) return;
+    const c = this.cur; if (!this.isCur(p) || c.role !== 'caller' || !c.local) return;
+    // "accepted" came again: our offer got lost on the way, send it again
+    if (c.pc) { if (c.pc.localDescription && !c.pc.remoteDescription) U.send('call:offer', { id: c.id, sdp: c.pc.localDescription }); return; }
     this.stopRinging();
-    this.cur.state = 'connecting'; this.ui();
+    c.state = 'connecting'; this.ui(); this.giveUp(c);
     const pc = this.makePc();
-    this.cur.local.getTracks().forEach((tr) => pc.addTrack(tr, this.cur.local));
+    c.local.getTracks().forEach((tr) => pc.addTrack(tr, c.local));
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    U.send('call:offer', { id: this.cur.id, sdp: pc.localDescription });
-    U.sb.from('calls').update({ status: 'answered', answered_at: new Date().toISOString() }).eq('id', this.cur.id).then(() => {});
+    if (this.cur !== c) return;
+    U.send('call:offer', { id: c.id, sdp: pc.localDescription });
+    U.sb.from('calls').update({ status: 'answered', answered_at: new Date().toISOString() }).eq('id', c.id).then(() => {});
   },
   async onAnswer(p) {
-    if (!this.isCur(p) || !this.cur.pc) return;
+    if (!this.isCur(p) || !this.cur.pc || this.cur.pc.signalingState !== 'have-local-offer') return;
     await this.cur.pc.setRemoteDescription(p.sdp);
     this.flushIce();
   },
+  // connecting for too long: say so instead of waiting for ever
+  giveUp(c) { clearTimeout(c.conT); c.conT = setTimeout(() => { if (this.cur !== c || c.state === 'live') return; U.toast(t('callFailed'), 4000); this.hangup(); }, 35000); },
 
   // ---------- callee ----------
   onRing(p) {
-    if (this.cur) { if (this.cur.id !== p.id && this.cur.state === 'incoming') return; return; }
+    if (this.cur) {
+      // you both pressed call at the same moment: one side gives way and answers the other's call
+      const m = this.cur; if (m.id !== p.id && m.role === 'caller' && m.state === 'calling' && U.partner && U.uid > U.partner.id && !this.seen[p.id]) this.giveWay(p);
+      return;
+    }
     if (this.seen[p.id]) return;
     this.seen[p.id] = true;
-    this.cur = { id: p.id, kind: p.kind, role: 'callee', state: 'incoming', facing: 'user', pending: [] };
+    const intro = $('#intro'); if (intro) intro.click();
+    const c = (this.cur = { id: p.id, kind: p.kind, role: 'callee', state: 'incoming', facing: 'user', pending: [] });
     this.ui();
-    this.cur.ringTone = setInterval(() => { U.beep(660, 250); setTimeout(() => U.beep(880, 250), 300); }, 2000);
-    this.cur.timeout = setTimeout(() => { if (this.cur && this.cur.id === p.id && this.cur.state === 'incoming') this.finish('missed', true); }, 45000);
+    const tune = () => { U.haptic('beat'); [880, 1175, 880, 1175].forEach((f, i) => setTimeout(() => this.cur === c && c.state === 'incoming' && U.beep(f, 190, 0.35), i * 190)); };
+    tune(); c.ringTone = setInterval(tune, 2200);
+    c.timeout = setTimeout(() => { if (this.cur === c && c.state === 'incoming') this.finish('missed', true); }, 45000);
+  },
+  giveWay(p) {
+    const m = this.cur; this.seen[p.id] = true; this.stopRinging(); m.gone = true; this.drop(m.id);
+    const fits = m.local && (p.kind !== 'video' || m.kind === 'video'); // my camera or mic is already open: use it
+    if (m.local && !fits) m.local.getTracks().forEach((tr) => tr.stop());
+    this.cur = { id: p.id, kind: p.kind, role: 'callee', state: 'incoming', facing: 'user', pending: [], local: fits ? m.local : null };
+    if (fits && p.kind !== 'video') m.local.getVideoTracks().forEach((tr) => { tr.stop(); m.local.removeTrack(tr); });
+    this.accept();
   },
   async accept() {
     const c = this.cur; if (!c) return;
     this.stopRinging();
     c.state = 'connecting'; this.ui();
-    let local;
-    try { local = await this.media(c.kind); } catch (e) { U.toast(t('error')); return this.cur === c && this.decline(); }
+    let local = c.local;
+    if (!local) try { local = await this.media(c.kind); } catch (e) { U.toast(U.micErr(e), 3500); return this.cur === c && this.decline(); }
     if (this.cur !== c) return local.getTracks().forEach((tr) => tr.stop()); // caller hung up meanwhile
     c.local = local;
     this.attachLocal();
@@ -101,11 +126,16 @@ const Calls = (window.Calls = {
     if (this.cur !== c) return c.local.getTracks().forEach((tr) => tr.stop());
     this.makePc();
     c.local.getTracks().forEach((tr) => c.pc.addTrack(tr, c.local));
-    U.send('call:accept', { id: c.id });
+    // say it again until their offer arrives: one lost message must not leave you both waiting
+    const say = () => U.send('call:accept', { id: c.id });
+    say(); c.accIv = setInterval(() => { if (this.cur !== c || c.pc.remoteDescription) return clearInterval(c.accIv); say(); }, 2500);
+    this.giveUp(c);
   },
   async onOffer(p) {
     if (!this.isCur(p) || this.cur.role !== 'callee' || !this.cur.pc) return;
     const pc = this.cur.pc;
+    if (this.cur.offer === p.sdp.sdp) { if (pc.localDescription) U.send('call:answer', { id: this.cur.id, sdp: pc.localDescription }); return; }
+    this.cur.offer = p.sdp.sdp;
     await pc.setRemoteDescription(p.sdp);
     const ans = await pc.createAnswer();
     await pc.setLocalDescription(ans);
@@ -129,9 +159,10 @@ const Calls = (window.Calls = {
     pc.onicecandidate = (e) => { if (e.candidate) U.send('call:ice', { id: c.id, c: e.candidate }); };
     pc.onconnectionstatechange = () => {
       const s = pc.connectionState;
-      if (s === 'connected') { if (c.state !== 'live') { c.state = 'live'; c.liveAt = Date.now(); this.ui(); this.startTimer(); } clearTimeout(c.failT); }
-      if (s === 'disconnected') { c.failT = setTimeout(() => { if (pc.connectionState !== 'connected') this.tryRestart(); }, 4000); }
-      if (s === 'failed') this.tryRestart();
+      if (this.cur !== c) return;
+      if (s === 'connected') { clearTimeout(c.failT); clearTimeout(c.conT); c.lost = false; c.restarts = 0; if (c.state !== 'live') { c.state = 'live'; c.liveAt = Date.now(); this.ui(); this.startTimer(); U.haptic('light'); } else this.clock(); }
+      if (s === 'disconnected') { c.lost = true; this.clock(); clearTimeout(c.failT); c.failT = setTimeout(() => { if (pc.connectionState !== 'connected') this.tryRestart(); }, 4000); }
+      if (s === 'failed') { c.lost = true; this.clock(); this.tryRestart(); }
     };
     return pc;
   },
@@ -161,7 +192,7 @@ const Calls = (window.Calls = {
   stopRinging() { const c = this.cur; if (!c) return; clearInterval(c.ringIv); clearInterval(c.ringTone); clearTimeout(c.timeout); },
   async finish(status, remote) {
     const c = this.cur; if (!c) return;
-    this.stopRinging(); clearInterval(c.timerIv); clearTimeout(c.failT);
+    this.stopRinging(); clearInterval(c.timerIv); clearInterval(c.beat); clearInterval(c.accIv); clearTimeout(c.failT); clearTimeout(c.conT); clearTimeout(c.showT);
     try { c.pc && c.pc.close(); } catch (e) {}
     c.local && c.local.getTracks().forEach((tr) => tr.stop());
     if (c.wake) c.wake.release().catch(() => {});
@@ -169,7 +200,7 @@ const Calls = (window.Calls = {
       const upd = { ended_at: new Date().toISOString() };
       if (status === 'missed') upd.status = 'missed';
       U.sb.from('calls').update(upd).eq('id', c.id).then(() => {});
-    } else if (c.role === 'caller' && remote && c.state === 'live') {
+    } else if (c.role === 'caller' && remote && ['live', 'connecting'].includes(c.state)) {
       U.sb.from('calls').update({ ended_at: new Date().toISOString() }).eq('id', c.id).then(() => {});
     } else if (c.role === 'callee' && !remote && c.state === 'live') {
       U.sb.from('calls').update({ ended_at: new Date().toISOString() }).eq('id', c.id).then(() => {});
@@ -177,24 +208,33 @@ const Calls = (window.Calls = {
     this.cur = null;
     const el = $('#callscreen'); if (el) el.remove();
     if (status === 'declined' && c.role === 'caller') U.toast(t('declinedCall'));
-    if (U.tab === 'calls') U.go('calls');
+    if (status === 'missed' && c.role === 'callee') U.toast(t('missedNow'), 4000);
+    if (U.bars) U.bars();
   },
 
-  attachLocal() { const v = $('#localVideo'); if (v && this.cur && this.cur.local) { v.srcObject = this.cur.local; v.play().catch(() => {}); } },
+  attachLocal() { const v = $('#localVideo'); if (v && this.cur && this.cur.local) { v.srcObject = this.cur.local; v.style.transform = this.cur.facing === 'user' ? '' : 'none'; v.play().catch(() => {}); } },
   attachRemote() {
     const c = this.cur; if (!c) return;
     const v = $('#remoteVideo'), a = $('#remoteAudio');
     if (c.kind === 'video' && v) { v.srcObject = c.remote; v.play().catch(() => {}); }
     else if (a) { a.srcObject = c.remote; a.play().catch(() => {}); }
   },
+  // the line under the name: how long you've been talking, or "connecting" while the net is down
+  time(c) {
+    if (c.lost) return t('connecting');
+    const s = Math.floor((Date.now() - c.liveAt) / 1000), hh = Math.floor(s / 3600), p = (n) => String(n).padStart(2, '0');
+    return hh ? `${hh}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}` : `${Math.floor(s / 60)}:${p(s % 60)}`;
+  },
+  clock() { const c = this.cur, el = $('#csStatus'); if (el && c && c.state === 'live') el.textContent = this.time(c); },
   startTimer() {
     const c = this.cur;
-    c.timerIv = setInterval(() => {
-      const s = Math.floor((Date.now() - c.liveAt) / 1000);
-      const el = $('#csStatus'); if (el) el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    }, 1000);
-    if (c.kind === 'sleep' && navigator.wakeLock) navigator.wakeLock.request('screen').then((w) => (c.wake = w)).catch(() => {});
+    c.timerIv = setInterval(() => this.clock(), 1000);
+    // the length is saved as you talk, so it's right even if the app gets closed in the middle
+    if (c.role === 'caller') c.beat = setInterval(() => U.sb.from('calls').update({ ended_at: new Date().toISOString() }).eq('id', c.id).then(() => {}, () => {}), 30000);
+    this.awake();
   },
+  // the screen doesn't lock during a call (the phone drops this when the app goes to the back, so ask again on return)
+  async awake() { const c = this.cur; if (!c || c.state !== 'live' || !navigator.wakeLock) return; try { const w = await navigator.wakeLock.request('screen'); if (this.cur === c) c.wake = w; else w.release(); } catch (e) {} },
 
   // ---------- call screen ----------
   ui() {
@@ -202,46 +242,52 @@ const Calls = (window.Calls = {
     let el = $('#callscreen');
     if (!el) { el = document.createElement('div'); el.id = 'callscreen'; document.body.appendChild(el); }
     el.className = c.kind === 'sleep' && c.state === 'live' ? 'sleep' : '';
-    const status = { calling: t('calling'), incoming: c.kind === 'video' ? t('videoCall') : c.kind === 'sleep' ? t('sleepCall') : t('incoming'), connecting: t('connecting'), live: '0:00' }[c.state];
-    const btn = (id, ic, lbl, cls = '') => `<div><button class="cs-btn ${cls}" id="${id}">${ic}</button><div class="cs-lbl">${lbl}</div></div>`;
-    let btns;
-    if (c.state === 'incoming') btns = btn('csDecline', I('end', 32), t('decline'), 'red') + `<div style="width:60px"></div>` + btn('csAccept', I(c.kind === 'video' ? 'videoF' : 'phoneF', 30), t('accept'), 'green');
-    else {
-      btns = btn('csMute', I(c.muted ? 'micOff' : 'mic'), t('mute'), c.muted ? 'on' : '');
-      if (c.kind === 'video') btns += btn('csCam', I(c.camOff ? 'camOff' : 'video'), t('camera'), c.camOff ? 'on' : '') + btn('csFlip', I('flip'), t('flip'));
-      btns += btn('csEnd', I('end', 32), t('hangup'), 'red');
-    }
+    const status = { calling: t('calling'), incoming: c.kind === 'video' ? t('videoCall') : c.kind === 'sleep' ? t('sleepCall') : t('incoming'), connecting: t('connecting'), live: c.liveAt ? this.time(c) : '0:00' }[c.state];
+    if (U.bars) U.bars(true);
     el.innerHTML = `
       ${c.kind === 'video' ? '<video id="remoteVideo" playsinline autoplay></video><video id="localVideo" playsinline autoplay muted></video>' : ''}
       <audio id="remoteAudio" autoplay playsinline></audio>
       <div class="cs-top cs-ui">${c.kind === 'video' && c.state === 'live' ? '' : U.avatarHtml(U.partner)}
         <div class="cs-name">${h(U.partnerName())}</div><div class="cs-status" id="csStatus">${status}</div>
         ${c.kind === 'sleep' && c.state === 'live' ? `<div class="muted" style="margin-top:10px">${t('sleepHint')}</div>` : ''}</div>
-      <div class="cs-bottom cs-ui"><div class="cs-btns">${btns}</div></div>`;
+      <div class="cs-bottom cs-ui"><div class="cs-btns"></div></div>`;
     U.fillMedia(el);
-    this.attachLocal(); this.attachRemote();
-    const on = (id, fn) => { const b = $('#' + id, el); if (b) b.onclick = (e) => { e.stopPropagation(); fn(); }; };
+    this.attachLocal(); this.attachRemote(); this.buttons();
+    el.onclick = null;
+    if (c.kind === 'sleep') el.onclick = () => { el.classList.add('show'); clearTimeout(c.showT); c.showT = setTimeout(() => el.classList.remove('show'), 4000); };
+  },
+  // only the buttons are drawn again when you mute or turn the camera off: the picture and the timer stay
+  buttons() {
+    const c = this.cur, box = $('#callscreen .cs-btns'); if (!c || !box) return;
+    const btn = (id, ic, lbl, cls = '') => `<div><button class="cs-btn ${cls}" id="${id}" aria-label="${lbl}">${ic}</button><div class="cs-lbl">${lbl}</div></div>`;
+    if (c.state === 'incoming') box.innerHTML = btn('csDecline', I('end', 32), t('decline'), 'red') + `<div style="width:60px"></div>` + btn('csAccept', I(c.kind === 'video' ? 'videoF' : 'phoneF', 30), t('accept'), 'green');
+    else box.innerHTML = btn('csMute', I(c.muted ? 'micOff' : 'mic'), t('mute'), c.muted ? 'on' : '') + (c.kind === 'video' ? btn('csCam', I(c.camOff ? 'camOff' : 'video'), t('camera'), c.camOff ? 'on' : '') + btn('csFlip', I('flip'), t('flip')) : '') + btn('csEnd', I('end', 32), t('hangup'), 'red');
+    const on = (id, fn) => { const b = $('#' + id, box); if (b) b.onclick = (e) => { e.stopPropagation(); fn(); }; };
     on('csAccept', () => this.accept());
     on('csDecline', () => this.decline());
     on('csEnd', () => this.hangup());
-    on('csMute', () => { c.muted = !c.muted; c.local && c.local.getAudioTracks().forEach((tr) => (tr.enabled = !c.muted)); this.ui(); });
-    on('csCam', () => { c.camOff = !c.camOff; c.local && c.local.getVideoTracks().forEach((tr) => (tr.enabled = !c.camOff)); this.ui(); });
+    on('csMute', () => { c.muted = !c.muted; c.local && c.local.getAudioTracks().forEach((tr) => (tr.enabled = !c.muted)); this.buttons(); });
+    on('csCam', () => { c.camOff = !c.camOff; c.local && c.local.getVideoTracks().forEach((tr) => (tr.enabled = !c.camOff)); const lv = $('#localVideo'); if (lv) lv.style.opacity = c.camOff ? 0 : 1; this.buttons(); });
     on('csFlip', () => this.flip());
-    if (c.kind === 'sleep') el.onclick = () => { el.classList.add('show'); clearTimeout(c.showT); c.showT = setTimeout(() => el.classList.remove('show'), 4000); };
   },
   async flip() {
-    const c = this.cur; if (!c || !c.pc) return;
-    c.facing = c.facing === 'user' ? 'environment' : 'user';
+    const c = this.cur; if (!c || !c.pc || c.flipping) return;
+    c.flipping = true; const to = c.facing === 'user' ? 'environment' : 'user';
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: c.facing } });
-      const nt = s.getVideoTracks()[0];
+      // an iPhone opens one camera at a time: close this one before opening the other
+      c.local.getVideoTracks().forEach((tr) => tr.stop());
+      let s; try { s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: to, width: { ideal: 1280 }, height: { ideal: 720 } } }); c.facing = to; }
+      catch (e) { s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: c.facing } }); U.toast(t('error')); }
+      if (this.cur !== c) return s.getTracks().forEach((tr) => tr.stop());
+      const nt = s.getVideoTracks()[0]; nt.enabled = !c.camOff;
       const sender = c.pc.getSenders().find((x) => x.track && x.track.kind === 'video');
       if (sender) await sender.replaceTrack(nt);
-      c.local.getVideoTracks().forEach((tr) => { tr.stop(); c.local.removeTrack(tr); });
+      c.local.getVideoTracks().forEach((tr) => c.local.removeTrack(tr));
       c.local.addTrack(nt); this.attachLocal();
-      const lv = $('#localVideo'); if (lv) lv.style.transform = c.facing === 'user' ? 'scaleX(-1)' : 'none';
-    } catch (e) { U.toast(t('error')); }
+    } catch (e) { U.toast(t('error')); } finally { c.flipping = false; }
   },
+  // 45 ثانية، 12 دقيقة، ساعة و5 دقايق
+  len(s) { s = Math.max(0, Math.round(s)); if (s < 60) return nTxt(s, 'sec'); if (s < 3600) return nTxt(Math.round(s / 60), 'min'); const m = Math.floor((s % 3600) / 60), hh = nTxt(Math.floor(s / 3600), 'hour'); return m ? `${hh} ${LANG === 'ar' ? 'و' : ''}${nTxt(m, 'min')}` : hh; },
 });
 
 // ---------- calls tab ----------
@@ -258,18 +304,27 @@ U.screens.calls = async (v) => {
   $('#ca').onclick = () => Calls.start('audio');
   $('#cv').onclick = () => Calls.start('video');
   $('#cs').onclick = () => Calls.start('sleep');
-  const { data } = await U.sb.from('calls').select('*').order('started_at', { ascending: false }).limit(60);
+  const load = async () => {
+  const { data, error } = await U.sb.from('calls').select('*').order('started_at', { ascending: false }).limit(60);
+  if (!v.isConnected) return;
+  if (error) { $('#tot').textContent = '—'; $('#log').innerHTML = `<div class="muted center">${t('offline')}</div>`; return; }
   const first = new Date(); first.setDate(1); first.setHours(0, 0, 0, 0);
   const { data: month } = await U.sb.from('calls').select('answered_at, ended_at').gte('started_at', first.toISOString()).not('answered_at', 'is', null);
   const secs = (month || []).reduce((a, c) => a + (c.ended_at ? Math.max(0, (new Date(c.ended_at) - new Date(c.answered_at)) / 1000) : 0), 0);
-  const tot = $('#tot'); if (tot) tot.textContent = `${Math.floor(secs / 3600)} ${t('hours')} ${Math.floor((secs % 3600) / 60)} ${t('minutes')}`;
+  if (!v.isConnected) return;
+  $('#tot').textContent = Calls.len(secs);
   const icon = { audio: 'phone', video: 'video', sleep: 'moon' };
   const log = $('#log'); if (!log) return;
   log.innerHTML = (data || []).length ? data.map((c) => {
     const mine = c.caller === U.uid;
-    const dur = c.answered_at && c.ended_at ? Math.round((new Date(c.ended_at) - new Date(c.answered_at)) / 60000) : null;
-    const st = c.status === 'missed' ? `<span style="color:var(--bad)">${t('missed')}</span>` : c.status === 'declined' ? t('declinedCall') : dur !== null ? `${dur} ${t('minutes')}` : '';
-    const missed = c.status === 'missed' && !mine;
+    const dur = c.answered_at && c.ended_at ? (new Date(c.ended_at) - new Date(c.answered_at)) / 1000 : null;
+    const lost = c.status === 'missed' || (c.status === 'ringing' && Date.now() - new Date(c.started_at) > 60000); // never answered
+    const st = lost ? `<span style="color:var(--bad)">${t('missed')}</span>` : c.status === 'declined' ? t('declinedCall') : c.status === 'ringing' ? t('calling') : dur !== null ? Calls.len(dur) : '';
+    const missed = lost && !mine;
     return `<div class="list-item">${I(icon[c.kind] || 'phone', 20)}<div class="grow"><div style="${missed ? 'color:var(--red)' : ''}">${h(U.partnerName())}</div><div class="muted" style="font-size:14px">${mine ? (LANG === 'ar' ? 'صادرة' : 'Outgoing') : (LANG === 'ar' ? 'واردة' : 'Incoming')}${st ? ' · ' + st : ''}</div></div><div class="muted" style="font-size:14px">${U.fmtDate(c.started_at)}<br>${U.fmtTime(c.started_at)}</div></div>`;
-  }).join('') : `<div class="muted center">${t('noCalls')}</div>`;
+  }).join('') : `<div class="muted center" style="padding:12px 0">${t('noCalls')}</div>`;
+  };
+  let wait = null; const again = () => { clearTimeout(wait); wait = setTimeout(load, 400); };
+  U.on('db:calls', again); U.onLeave(() => { clearTimeout(wait); U.off('db:calls', again); }, v);
+  return load();
 };

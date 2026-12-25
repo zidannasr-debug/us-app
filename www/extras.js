@@ -4,10 +4,11 @@ const Extras = (window.Extras = {
   async distanceCard(el) {
     const a = U.me, b = U.partner;
     if (!a || !b || a.lat == null || b.lat == null) { el.innerHTML = `<div class="row">${I('plane', 20)}<span class="grow">${t('distance')}</span><span class="link">${t('chooseCity')}</span></div>`; el.onclick = () => U.go('profile'); return; }
+    el.onclick = null;
     const d = km(a, b);
     const st = await U.getSettings();
-    // the plane moves closer as the meeting date gets nearer (counted from when the date was set, max 60 days)
-    let prog = 0.08;
+    // half way between you; with a meeting date it moves closer as the day gets nearer (max 60 days)
+    let prog = 0.5;
     if (st.meet_date) { const left = new Date(st.meet_date) - Date.now(); prog = left <= 0 ? 1 : Math.max(0.05, 1 - left / (60 * 86400000)); }
     const ca = CITIES.find((c) => c[1] === a.city), cb = CITIES.find((c) => c[1] === b.city);
     const nm = (c, p) => (c ? (LANG === 'ar' ? c[0] : c[1]) : p.city || '');
@@ -16,7 +17,7 @@ const Extras = (window.Extras = {
     const L = westA ? { n: nm(ca, a), who: a } : { n: nm(cb, b), who: b }, R = westA ? { n: nm(cb, b), who: b } : { n: nm(ca, a), who: a };
     const x = 30 + 240 * (westA ? prog : 1 - prog), y = 70 - Math.sin(Math.PI * (x - 30) / 240) * 45;
     const ang = westA ? 0 : 180;
-    el.innerHTML = `<div class="row"><span class="counter grow"><span class="lbl">${t('distance')}</span></span></div><div class="counter"><span class="big">${d.toLocaleString()}</span> <span class="muted">${t('km')}</span></div>
+    el.innerHTML = `<div class="row"><span class="counter grow"><span class="lbl">${t('distance')}</span></span></div><div class="counter"><span class="big">${d.toLocaleString('en-US')}</span> <span class="muted">${t('km')}</span></div>
       <svg viewBox="0 0 300 100" style="width:100%;height:auto;margin-top:6px" dir="ltr">
         <path d="M30 70 Q150 -20 270 70" stroke="var(--muted2)" stroke-width="1.5" stroke-dasharray="3 5" fill="none"/>
         <path d="M30 70 Q150 -20 270 70" stroke="var(--blue)" stroke-width="2" fill="none" pathLength="1" stroke-dasharray="${westA ? prog : 0} 1" ${westA ? '' : `stroke-dashoffset="${-(1 - prog)}"`}/>
@@ -39,18 +40,20 @@ const Extras = (window.Extras = {
     const check = () => {
       const met = mine && theirs && Math.hypot((mine.x - theirs.x) * W(), (mine.y - theirs.y) * H()) < 70;
       el.classList.toggle('met', !!met);
-      $('#tmsg').textContent = met ? t('touchMet') : mine && !theirs ? t('touchWait') : t('touchHint');
+      $('#tmsg', el).textContent = met ? t('touchMet') : mine && !theirs ? t('touchWait') : t('touchHint');
       if (met && Date.now() - metAt > 2500) { metAt = Date.now(); U.beep(523, 200); setTimeout(() => U.beep(784, 300), 180); U.haptic('beat'); }
     };
     const pos = (e) => { const p = e.touches ? e.touches[0] : e; return { x: p.clientX / W(), y: p.clientY / H() }; };
     let last = 0;
-    const move = (e) => { if (e.target.id === 'tx') return; e.preventDefault(); mine = pos(e); place($('#fMe'), mine); check(); if (Date.now() - last > 60) { last = Date.now(); U.send('touch:pos', mine); } };
-    const up = () => { mine = null; place($('#fMe'), null); U.send('touch:pos', { up: true }); check(); };
-    el.addEventListener('touchstart', move, { passive: false }); el.addEventListener('touchmove', move, { passive: false }); el.addEventListener('touchend', up);
+    const move = (e) => { if (e.target.closest && e.target.closest('#tx')) return; e.preventDefault(); mine = pos(e); place($('#fMe'), mine); check(); if (Date.now() - last > 60) { last = Date.now(); U.send('touch:pos', mine); } };
+    const up = () => { if (!mine) return; mine = null; place($('#fMe'), null); U.send('touch:pos', { up: true }); check(); };
+    el.addEventListener('touchstart', move, { passive: false }); el.addEventListener('touchmove', move, { passive: false }); el.addEventListener('touchend', up); el.addEventListener('touchcancel', up);
     el.addEventListener('mousedown', move); el.addEventListener('mousemove', (e) => e.buttons && move(e)); el.addEventListener('mouseup', up);
     const onPos = (p) => { theirs = p.up ? null : p; place($('#fThem'), theirs); check(); };
-    U.on('touch:pos', onPos);
-    $('#tx').onclick = () => { U.off('touch:pos', onPos); el.remove(); };
+    // their finger doesn't stay on your screen if their app closed or the net dropped
+    const onP = () => { if (!U.online) onPos({ up: true }); };
+    U.on('touch:pos', onPos); U.on('presence', onP);
+    $('#tx', el).onclick = () => { up(); U.off('touch:pos', onPos); U.off('presence', onP); el.remove(); };
   },
 
   // ---------- moon ----------
@@ -74,35 +77,39 @@ const Extras = (window.Extras = {
 U.screens.memories = async (v) => {
   v.innerHTML = `${U.title(t('memories'), null, `<button class="link" id="add">${I('plus', 28)}</button>`)}<div id="ml"><div class="muted">${t('loading')}</div></div>`;
   $('#add').onclick = () => memoryForm();
-  const { data } = await U.sb.from('memories').select('*').order('day', { ascending: false }).order('created_at', { ascending: false });
-  const ml = $('#ml'); if (!ml) return;
+  const { data, error } = await U.sb.from('memories').select('*').order('day', { ascending: false }).order('created_at', { ascending: false });
+  const ml = $('#ml', v); if (!v.isConnected) return;
+  if (error) { ml.innerHTML = `<div class="card center muted">${t('offline')}</div>`; return; }
   ml.innerHTML = (data || []).length ? data.map((m) => `<div class="mem" data-id="${m.id}">${m.photo ? `<img data-media="${h(m.photo)}" alt="">` : ''}
       <div class="in"><div class="timeline-date">${U.fmtDate(m.day)}</div><h3>${h(m.title)}</h3>${m.note ? `<div class="muted" style="white-space:pre-wrap">${h(m.note)}</div>` : ''}</div></div>`).join('')
     : `<div class="card center muted">${t('noMemories')}</div>`;
   U.fillMedia(ml);
   $$('.mem', ml).forEach((el) => (el.onclick = () => memoryForm(data.find((m) => m.id === +el.dataset.id))));
-  const re = () => U.tab === 'memories' && U.go('memories');
-  U.on('db:memories', re); U.onLeave(() => U.off('db:memories', re));
+  let wait = null; const re = () => { clearTimeout(wait); wait = setTimeout(() => U.tab === 'memories' && U.go('memories'), 500); }; // many changes at once redraw once
+  U.on('db:memories', re); U.onLeave(() => { clearTimeout(wait); U.off('db:memories', re); }, v);
 };
 function memoryForm(m) {
   let photo = m ? m.photo : null, file = null;
   U.sheet(`<h3>${m ? t('edit') : t('addMemory')}</h3><div class="col">
     <input id="mt" placeholder="${t('title')}" value="${h(m ? m.title : '')}">
     <textarea id="mn" rows="3" placeholder="${t('note')}">${h(m ? m.note || '' : '')}</textarea>
-    <input id="md" type="date" value="${m ? m.day : new Date().toISOString().slice(0, 10)}">
+    <input id="md" type="date" value="${m ? m.day : U.day()}">
     <button class="btn ghost" id="mp">📷 ${t('choosePhoto')}</button><div id="mpv" class="muted"></div>
     <button class="btn" id="ms">${t('save')}</button>${m ? `<button class="btn ghost" id="mx" style="color:var(--bad)">${t('delete')}</button>` : ''}</div>`, (s, close) => {
     $('#mp', s).onclick = async () => { file = await U.pickImage(); if (file) $('#mpv', s).textContent = '✓ ' + file.name; };
     $('#ms', s).onclick = async () => {
-      const title = $('#mt', s).value.trim(); if (!title) return;
-      $('#ms', s).disabled = true;
-      if (file) photo = await U.upload(await U.compress(file, 2000, 0.85), 'memories', 'jpg');
-      const row = { title, note: $('#mn', s).value.trim() || null, day: $('#md', s).value, photo };
-      const r = m ? await U.sb.from('memories').update(row).eq('id', m.id) : await U.sb.from('memories').insert(row);
-      if (r.error) { $('#ms', s).disabled = false; return U.toast(r.error.message); }
-      close(); U.go('memories');
+      const title = $('#mt', s).value.trim(); if (!title) return $('#mt', s).focus();
+      const btn = $('#ms', s), was = m && m.photo; btn.disabled = true; btn.textContent = t('loading');
+      try {
+        if (file) { photo = await U.upload(await U.compress(file, 2000, 0.85), 'memories', 'jpg'); file = null; }
+        const row = { title, note: $('#mn', s).value.trim() || null, day: $('#md', s).value || U.day(), photo };
+        const r = m ? await U.sb.from('memories').update(row).eq('id', m.id) : await U.sb.from('memories').insert(row);
+        if (r.error) throw r.error;
+      } catch (e) { btn.disabled = false; btn.textContent = t('save'); return U.toast(t('saveFailed'), 3500); }
+      if (was && was !== photo) U.sb.storage.from('media').remove([was]);
+      close(); U.again('memories');
     };
-    const x = $('#mx', s); if (x) x.onclick = async () => { if (!confirm(t('confirmDelete'))) return; if (m.photo) await U.sb.storage.from('media').remove([m.photo]); await U.sb.from('memories').delete().eq('id', m.id); close(); U.go('memories'); };
+    const x = $('#mx', s); if (x) x.onclick = async () => { if (!(await U.askDel())) return; const { error } = await U.sb.from('memories').delete().eq('id', m.id); if (error) return U.toast(t('offline')); if (m.photo) U.sb.storage.from('media').remove([m.photo]); close(); U.again('memories'); };
   });
 }
 
@@ -112,18 +119,19 @@ U.screens.star = (v) => {
   v.innerHTML = `${U.title(t('star'), 'more')}<div class="muted" style="margin:-6px 4px 12px">${h(s.name)}</div>
     <div id="aladin"></div>
     <div class="muted center" style="margin-top:6px" dir="ltr">RA ${h(s.ra)} · DEC ${h(s.dec)}</div>
-    <div class="card" style="margin-top:12px"><h3>${t('starWhere')}</h3><div id="sw" class="center"></div>
+    <div class="card" style="margin-top:12px"><h3>${t('starWhere')}</h3><div id="sw" class="center"></div><div id="point" class="center"></div>
       <button class="btn" id="go" style="margin-top:12px">${I('compass', 20)} ${t('starTap')}</button></div>`;
   // real sky survey image (Aladin Lite, CDS Strasbourg)
-  const sc = document.createElement('script');
-  sc.src = 'https://aladin.cds.unistra.fr/AladinLite/api/v3/latest/aladin.js';
-  sc.onload = () => A.init.then(() => {
+  const box = $('#aladin', v), sky = () => A.init.then(() => {
+    if (!box.isConnected) return;
     const al = A.aladin('#aladin', { survey: 'P/DSS2/color', fov: 0.4, target: `${s.raDeg} ${s.decDeg}`, showReticle: true, showZoomControl: true, showLayersControl: false, showGotoControl: false, showFullscreenControl: false, showFrame: false, showCooGridControl: false, showSimbadPointerControl: false, showProjectionControl: false, showSettingsControl: false, showShareControl: false, showStatusBar: false });
     window._al = al;
-  }).catch(() => {});
-  document.body.appendChild(sc);
+  }).catch(noSky);
+  const noSky = () => { if (box.isConnected && !box.children.length) box.innerHTML = `<div class="center" style="color:#fff;padding-top:130px"><div style="font-size:44px">✦</div><div style="opacity:.6;font-size:14px">${t('skyOff')}</div></div>`; };
+  // the sky program loads once and is used again next time
+  if (window.A && A.init) sky(); else { const sc = document.createElement('script'); sc.src = 'https://aladin.cds.unistra.fr/AladinLite/api/v3/latest/aladin.js'; sc.onload = sky; sc.onerror = () => { sc.remove(); noSky(); }; document.body.appendChild(sc); }
   const info = () => {
-    const me = U.me; if (me.lat == null) return ($('#sw').textContent = t('starSet'));
+    const me = U.me; if (me.lat == null) { $('#sw').textContent = t('starSet'); return null; }
     const { alt, az } = altAz(s.raDeg, s.decDeg, me.lat, me.lon, new Date());
     $('#sw').innerHTML = `<div style="font-size:16px;font-weight:600">${alt > 0 ? t('starUp') : t('starBelow')}</div><div class="muted">${t('alt')} ${alt.toFixed(0)}° · ${t('az')} ${az.toFixed(0)}° ${compassName(az)}</div>`;
     return { alt, az };
@@ -133,16 +141,19 @@ U.screens.star = (v) => {
   $('#go').onclick = async () => {
     const pos = info(); if (!pos) return;
     if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) { try { if ((await DeviceOrientationEvent.requestPermission()) !== 'granted') return; } catch (e) { return; } }
-    $('#sw').innerHTML += `<div class="arrow" id="arw">${I('up', 80)}</div><div id="aim" class="muted">${t('starPoint')}</div>`;
+    if (handler) return;
+    $('#point').innerHTML = `<div class="arrow" id="arw">${I('up', 80)}</div><div id="aim" class="muted">${t('starPoint')}</div>`;
+    const me = U.me, was = { ok: false };
     handler = (e) => {
       const heading = e.webkitCompassHeading != null ? e.webkitCompassHeading : 360 - (e.alpha || 0);
-      const p = info(); if (!p) return;
+      const p = altAz(s.raDeg, s.decDeg, me.lat, me.lon, new Date());
       const tilt = Math.max(-90, Math.min(90, (e.beta || 0) - 90)); // phone held up: beta≈90 → looking at horizon
       const dAz = ((p.az - heading + 540) % 360) - 180, dAlt = p.alt - tilt;
       const ang = Math.atan2(dAz, dAlt) * 180 / Math.PI;
       const a = $('#arw'); if (a) a.style.transform = `rotate(${ang}deg)`;
       const ok = Math.abs(dAz) < 10 && Math.abs(dAlt) < 10;
       const aim = $('#aim'); if (aim) aim.textContent = ok ? t('starFound') : t('starPoint');
+      if (ok && !was.ok) U.haptic('beat'); was.ok = ok;
       if (a) a.style.color = ok ? 'var(--yellow)' : 'var(--accent)';
     };
     addEventListener('deviceorientation', handler);
@@ -174,12 +185,13 @@ U.screens.moon = async (v) => {
     <button class="btn" id="look" style="margin-top:14px">${t('lookMoon')}</button><div id="ml" class="card" style="margin-top:12px"></div>`;
   const list = async () => {
     const { data } = await U.sb.from('moon_looks').select('*').order('created_at', { ascending: false }).limit(10);
-    const el = $('#ml'); if (!el) return;
-    el.innerHTML = (data || []).map((l) => `<div class="list-item">${I('moon', 20)}<div class="grow">${l.author === U.uid ? t('you') : h(U.partnerName())}</div><div class="muted">${U.ago(l.created_at)}</div></div>`).join('') || '<div class="muted center">—</div>';
+    const el = $('#ml', v); if (!v.isConnected) return;
+    el.innerHTML = (data || []).map((l) => `<div class="list-item">${I('moon', 20)}<div class="grow">${l.author === U.uid ? t('you') : h(U.partnerName())}</div><div class="muted">${U.ago(l.created_at)}</div></div>`).join('') || `<div class="muted center">${t('moonEmpty')}</div>`;
   };
   list();
   $('#look').onclick = async () => {
-    await U.sb.from('moon_looks').insert({});
+    const btn = $('#look', v); if (btn.disabled) return; btn.disabled = true; setTimeout(() => (btn.disabled = false), 3000);
+    const { error } = await U.sb.from('moon_looks').insert({}); if (error) return U.toast(t('offline'));
     const since = new Date(Date.now() - 10 * 60000).toISOString();
     const { data } = await U.sb.from('moon_looks').select('id').neq('author', U.uid).gte('created_at', since).limit(1);
     if (data && data.length) { U.push('moonboth'); together(); } else { U.push('moon'); U.toast(t('moonWait'), 3500); }
@@ -193,7 +205,7 @@ U.screens.moon = async (v) => {
     if (data && data.length) together();
     list();
   };
-  U.on('db:moon_looks', onLook); U.onLeave(() => U.off('db:moon_looks', onLook));
+  U.on('db:moon_looks', onLook); U.onLeave(() => U.off('db:moon_looks', onLook), v);
 };
 
 // ================= LETTERS =================
@@ -207,21 +219,26 @@ U.screens.letters = async (v) => {
     U.sheet(`<h3>${t('newLetter')}</h3><div class="col"><input id="lt" placeholder="${t('openWhen')}" list="lid"><datalist id="lid">${ideas.map((i) => `<option value="${h(i)}">`).join('')}</datalist>
       <textarea id="lb" rows="7" placeholder="${t('letterBody')}"></textarea><button class="btn" id="ls">${t('send')}</button></div>`, (s, close) => {
       $('#ls', s).onclick = async () => { const title = $('#lt', s).value.trim(), body = $('#lb', s).value.trim(); if (!title || !body) return;
-        await U.sb.from('letters').insert({ title, body }); U.push('letter'); close(); U.go('letters'); };
+        $('#ls', s).disabled = true;
+        const { error } = await U.sb.from('letters').insert({ title, body }); if (error) { $('#ls', s).disabled = false; return U.toast(t('saveFailed'), 3500); }
+        U.push('letter'); close(); U.again('letters'); };
     });
   };
-  const { data } = await U.sb.from('letters').select('*').order('created_at', { ascending: false });
-  const ll = $('#ll'); if (!ll) return;
+  let wait = null; const re = () => { clearTimeout(wait); wait = setTimeout(() => U.tab === 'letters' && U.go('letters'), 500); };
+  U.on('db:letters', re); U.onLeave(() => { clearTimeout(wait); U.off('db:letters', re); }, v);
+  const { data, error } = await U.sb.from('letters').select('*').order('created_at', { ascending: false });
+  const ll = $('#ll', v); if (!v.isConnected) return;
+  if (error) { ll.innerHTML = `<div class="card center muted">${t('offline')}</div>`; return; }
   const forMe = (data || []).filter((l) => l.author !== U.uid), mine = (data || []).filter((l) => l.author === U.uid);
   const card = (l, own) => `<button class="letter" data-id="${l.id}"><span class="seal ${l.opened_at ? 'open' : ''}">${I('envelope', 28)}</span><div class="grow"><h3>${h(l.title)}</h3><div class="muted">${own ? (l.opened_at ? t('opened') + ' ✓' : (LANG === 'ar' ? 'لسه ما اتفتحش' : 'Not opened yet')) : l.opened_at ? t('opened') : t('open')}</div></div>${I('chevron', 18, 'chev')}</button>`;
-  ll.innerHTML = `<h2>${t('forYou')}</h2>${forMe.map((l) => card(l, false)).join('') || '<div class="muted">—</div>'}<h2>${t('fromMe')}</h2>${mine.map((l) => card(l, true)).join('') || '<div class="muted">—</div>'}`;
+  ll.innerHTML = `<h2>${t('forYou')}</h2>${forMe.map((l) => card(l, false)).join('') || `<div class="card muted">${t('noLettersYou')}</div>`}<h2>${t('fromMe')}</h2>${mine.map((l) => card(l, true)).join('') || `<div class="card muted">${t('noLettersMe')}</div>`}`;
   $$('.letter', ll).forEach((el) => (el.onclick = async () => {
     const l = data.find((x) => x.id === +el.dataset.id);
-    if (l.author !== U.uid && !l.opened_at) await U.sb.from('letters').update({ opened_at: new Date().toISOString() }).eq('id', l.id);
+    // opened just now: the seal opens here without waiting for the server
+    if (l.author !== U.uid && !l.opened_at) { l.opened_at = new Date().toISOString(); U.sb.from('letters').update({ opened_at: l.opened_at }).eq('id', l.id).then(() => {}, () => {}); $('.seal', el).classList.add('open'); $('.muted', el).textContent = t('opened'); }
     U.sheet(`<h3>${h(l.title)}</h3><div style="white-space:pre-wrap;line-height:1.7;font-size:17px">${h(l.body)}</div>${l.author === U.uid ? `<button class="btn ghost" id="ld" style="margin-top:14px;color:var(--bad)">${t('delete')}</button>` : ''}`, (s, close) => {
-      const d = $('#ld', s); if (d) d.onclick = async () => { if (!confirm(t('confirmDelete'))) return; await U.sb.from('letters').delete().eq('id', l.id); close(); U.go('letters'); };
+      const d = $('#ld', s); if (d) d.onclick = async () => { if (!(await U.askDel())) return; const { error: e2 } = await U.sb.from('letters').delete().eq('id', l.id); if (e2) return U.toast(t('offline')); close(); U.again('letters'); };
     });
-    if (l.author !== U.uid && !l.opened_at) U.go('letters');
   }));
 };
 
@@ -230,19 +247,20 @@ U.screens.dreams = async (v) => {
   v.innerHTML = `${U.title(t('dreams'), 'more')}<div class="group"><div class="dream"><button class="chk" id="da" style="border:0;color:var(--accent)">${I('plusC', 24)}</button><input id="dn" placeholder="${t('addDream')}" style="padding:0;background:none"></div></div><div class="foot" id="dc"></div><div class="group" style="margin-top:8px" id="dl"></div>`;
   const load = async () => {
     const { data } = await U.sb.from('dreams').select('*').order('done_at', { nullsFirst: true }).order('created_at', { ascending: false });
-    const dl = $('#dl'); if (!dl) return;
+    const dl = $('#dl', v); if (!v.isConnected) return;
     const done = (data || []).filter((d) => d.done_at).length;
-    $('#dc').textContent = `${done} / ${(data || []).length} ${t('dreamsDone')}`;
+    $('#dc').textContent = `${frac(done, (data || []).length)} ${t('dreamsDone')}`;
     dl.classList.toggle('hidden', !(data || []).length);
     dl.innerHTML = (data || []).map((d) => `<div class="dream ${d.done_at ? 'done' : ''}" data-id="${d.id}"><button class="chk">${d.done_at ? '✓' : ''}</button><div class="tx grow">${h(d.text)}</div><button class="muted" data-x="${d.id}">${I('x', 16)}</button></div>`).join('');
     $$('.chk', dl).forEach((b) => (b.onclick = async () => { const id = +b.parentNode.dataset.id; const d = data.find((x) => x.id === id);
-      await U.sb.from('dreams').update({ done_at: d.done_at ? null : new Date().toISOString() }).eq('id', id); if (!d.done_at) U.burst('🎉'); load(); }));
-    $$('[data-x]', dl).forEach((b) => (b.onclick = async () => { if (!confirm(t('confirmDelete'))) return; await U.sb.from('dreams').delete().eq('id', +b.dataset.x); load(); }));
+      const { error } = await U.sb.from('dreams').update({ done_at: d.done_at ? null : new Date().toISOString() }).eq('id', id); if (error) return U.toast(t('offline')); if (!d.done_at) U.burst('🎉'); load(); }));
+    $$('[data-x]', dl).forEach((b) => (b.onclick = async () => { if (!(await U.askDel())) return; const { error } = await U.sb.from('dreams').delete().eq('id', +b.dataset.x); if (error) return U.toast(t('offline')); load(); }));
   };
-  const add = async () => { const text = $('#dn').value.trim(); if (!text) return; $('#dn').value = ''; await U.sb.from('dreams').insert({ text }); load(); };
+  let adding = false;
+  const add = async () => { const inp = $('#dn', v), text = inp.value.trim(); if (!text || adding) return; adding = true; const { error } = await U.sb.from('dreams').insert({ text }); adding = false; if (error) return U.toast(t('saveFailed'), 3500); inp.value = ''; load(); };
   $('#da').onclick = add; $('#dn').onkeydown = (e) => e.key === 'Enter' && add();
   load();
-  U.on('db:dreams', load); U.onLeave(() => U.off('db:dreams', load));
+  U.on('db:dreams', load); U.onLeave(() => U.off('db:dreams', load), v);
 };
 
 U.on('touch:open', () => { if (!$('#touchpad')) { U.toast('👆 ' + U.partnerName() + ' · ' + t('touch'), 5000); const el = $('#toast'); if (el) el.onclick = () => Extras.touch(); } });

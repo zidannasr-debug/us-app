@@ -14,6 +14,8 @@ Deno.serve(async (req) => {
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const { data: u } = await admin.auth.getUser((req.headers.get("Authorization") ?? "").replace("Bearer ", ""));
   if (!u?.user) return json({ error: "no" }, 401);
+  const { data: mine } = await admin.from("profiles").select("id").eq("id", u.user.id).maybeSingle();
+  if (!mine) return json({ error: "no" }, 401);
 
   const fallback = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
   const id = Deno.env.get("CF_TURN_KEY_ID"), token = Deno.env.get("CF_TURN_API_TOKEN");

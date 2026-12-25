@@ -21,6 +21,13 @@ const U = (window.U = {
     const dark = th[1] || (id === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.th = id; document.documentElement.classList.toggle('th-dark', !!dark);
     document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || (dark ? '#000' : '#f2f2f7')));
+    this._dark = !!dark; this.bars();
+  },
+  // the iPhone's clock, battery and keyboard follow the app's theme, not the phone's (white clock on a black app).
+  // bars(true): a screen that is always dark, like Ludo or a call
+  bars(dark) {
+    if (!NATIVE) return; const style = dark || this._dark || (window.Calls && Calls.cur) ? 'DARK' : 'LIGHT';
+    try { if (P.StatusBar) P.StatusBar.setStyle({ style }).catch(() => {}); if (P.Keyboard) P.Keyboard.setStyle({ style }).catch(() => {}); } catch (e) {}
   },
   themeSheet() {
     const cur = this.theme();
@@ -43,14 +50,36 @@ const U = (window.U = {
       navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.open) this.go(e.data.open); });
     }
     this.applyTheme(); try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.theme() === 'auto' && this.applyTheme()); } catch (e) {}
-    const { data } = await this.sb.auth.getSession();
-    if (!data.session) return this.showLogin();
-    await this.boot(data.session.user);
+    addEventListener('online', () => { this.netPill(); if (this._off) location.reload(); else if (this.uid) { this.connect(); this.emitLocal('resume'); this.refreshUnread(); } });
+    addEventListener('offline', () => this.netPill());
+    // sound stops when the phone locks or a call comes in: wake it with the next touch
+    addEventListener('pointerdown', () => this._ac && this._ac.state !== 'running' && this.ac(), { passive: true });
+    // a saved login opens the app; with no internet it says so, and never falls back to the login page
+    const slow = setTimeout(() => this.showOffline(), 7000);
+    let ses = null;
+    try { const r = await this.sb.auth.getSession(); ses = r.data && r.data.session; } catch (e) {}
+    clearTimeout(slow);
+    if (ses) return this.boot(ses.user);
+    if (this.savedLogin()) return this.showOffline();
+    this.showLogin();
+  },
+  savedLogin() { try { return Object.keys(localStorage).some((k) => /^sb-.*-auth-token$/.test(k) && localStorage.getItem(k)); } catch (e) { return false; } },
+  showOffline() {
+    this._off = true; $('#tabs').classList.add('hidden');
+    $('#view').innerHTML = `<div class="col center" style="max-width:380px;margin:26vh auto 0"><div style="font-size:52px">📡</div><h3 style="font-size:20px">${t('offline')}</h3><div class="muted" style="line-height:1.6">${t('offlineHint')}</div><button class="btn" id="rt" style="margin-top:10px">${t('retry')}</button></div>`;
+    $('#rt').onclick = () => location.reload();
+  },
+  // a small pill at the top while there is no internet
+  netPill() {
+    const off = navigator.onLine === false && !!this.uid; let el = $('#net');
+    if (!off) return el && el.remove();
+    if (!el) { el = document.createElement('div'); el.id = 'net'; document.body.appendChild(el); }
+    el.textContent = t('offlinePill');
   },
 
   async boot(user) {
-    this.uid = user.id;
-    await this.loadProfiles();
+    this.uid = user.id; this._off = false;
+    if (!(await this.loadProfiles()) && !this.cachedProfiles()) return this.showOffline();
     if (!this.me || !this.me.name) return this.showSetup();
     if (this.me.lang && this.me.lang !== LANG) setLang(this.me.lang);
     // keep my timezone fresh
@@ -58,6 +87,7 @@ const U = (window.U = {
     if (this.me.tz !== tz) this.sb.from('profiles').update({ tz }).eq('id', this.uid).then(() => {});
     if (localStorage.getItem('us_pin')) await this.askPin();
     this.connect();
+    this.netPill();
     this.renderTabs();
     const hash = location.hash.replace('#', '');
     this.go(hash && this.screens[hash] ? hash : 'home');
@@ -65,7 +95,7 @@ const U = (window.U = {
     this.watchTables();
     this.refreshUnread();
     if (NATIVE) {
-      if (this._apns) this.sb.from('push_subs').upsert({ endpoint: 'apns:' + this._apns, owner: this.uid, sub: { apns: this._apns } }).then(() => {});
+      if (this._apns) this.saveApns();
       P.PushNotifications.checkPermissions().then((st) => (st.receive === 'prompt' || st.receive === 'prompt-with-rationale' ? this.enablePush() : st.receive === 'granted' && P.PushNotifications.register())).catch(() => {});
     }
     if (window.Calls) Calls.init();
@@ -79,45 +109,78 @@ const U = (window.U = {
   // memories waiting in the private database (settings 'seed:memories'): added once by the first phone that signs in
   async seedMemories() {
     try {
+      const K = 'us_seed'; let raw = null;
       const { data } = await this.sb.from('settings').select('*').eq('key', 'seed:memories').maybeSingle();
-      if (!data) return;
-      await this.sb.from('settings').delete().eq('key', 'seed:memories');
-      const list = JSON.parse(data.value || '[]');
+      if (data) {
+        // both phones may open together: only the one whose delete really removed the row adds the memories
+        localStorage.setItem(K, data.value || '[]');
+        const { data: mine } = await this.sb.from('settings').delete().eq('key', 'seed:memories').select();
+        if (mine && mine.length) raw = data.value; else localStorage.removeItem(K);
+      } else raw = localStorage.getItem(K); // the app was closed half way last time: finish it
+      if (!raw) return;
+      const list = JSON.parse(raw);
       const { error } = list.length ? await this.sb.from('memories').insert(list.map((m) => ({ title: m.title, note: m.note, day: m.day }))) : {};
-      if (error) await this.setSetting('seed:memories', data.value);
+      if (!error) { localStorage.removeItem(K); if (this.tab === 'memories') this.go('memories'); }
     } catch (e) {}
   },
+  // true when the answer really came from the server; a failed request keeps what we had
   async loadProfiles() {
-    const { data } = await this.sb.from('profiles').select('*');
-    this.me = (data || []).find((p) => p.id === this.uid) || null;
-    this.partner = (data || []).find((p) => p.id !== this.uid) || null;
-    try { if (this.me && this.partner) localStorage.setItem('us_names', JSON.stringify([this.me.name, this.partner.name])); } catch (e) {}
+    const { data, error } = await this.sb.from('profiles').select('*');
+    if (error || !data) return false;
+    const me = data.find((p) => p.id === this.uid) || null;
+    if (!me && this.cachedProfiles(true)) return false; // an expired login reads an empty list, that isn't a new user
+    this.me = me; this.partner = data.find((p) => p.id !== this.uid) || null;
+    try { if (this.me && this.me.name) localStorage.setItem('us_prof', JSON.stringify([this.me, this.partner])); if (this.me && this.partner) localStorage.setItem('us_names', JSON.stringify([this.me.name, this.partner.name])); } catch (e) {}
+    return true;
+  },
+  // the last profiles this phone saw, so the app opens with no internet
+  cachedProfiles(peek) {
+    let c = null; try { c = JSON.parse(localStorage.getItem('us_prof') || 'null'); } catch (e) {}
+    if (!c || !c[0] || c[0].id !== this.uid) return false;
+    if (!peek) { this.me = c[0]; this.partner = c[1] || null; }
+    return true;
   },
 
   // ---------- login ----------
   showLogin(signup = false) {
     $('#tabs').classList.add('hidden');
     $('#view').innerHTML = `
-      <div class="col" style="max-width:380px;margin:12vh auto 0">
+      <form class="col" id="lf" style="max-width:380px;margin:12vh auto 0">
         <div class="center"><img src="icons/icon-180.png" width="88" height="88" style="border-radius:20px"><h1 style="margin:14px 0 4px">Us</h1><div class="muted">${t('welcome')}</div></div>
-        <input id="em" type="email" placeholder="${t('email')}" autocomplete="email">
-        <input id="pw" type="password" placeholder="${t('password')}" autocomplete="${signup ? 'new-password' : 'current-password'}">
-        <button class="btn" id="go">${signup ? t('signup') : t('login')}</button>
-        <button class="btn ghost" id="sw">${signup ? t('haveAcc') : t('noAcc')}</button>
-        <button class="link" id="lg">${LANG === 'ar' ? 'English' : 'عربي'}</button>
-        <div id="err" class="center" style="color:var(--bad)"></div>
-      </div>`;
+        <input id="em" type="email" placeholder="${t('email')}" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next">
+        <input id="pw" type="password" placeholder="${t('password')}" autocomplete="${signup ? 'new-password' : 'current-password'}" enterkeyhint="go">
+        <button class="btn" id="go" type="submit">${signup ? t('signup') : t('login')}</button>
+        <div id="err" class="center" role="alert" style="color:var(--bad);line-height:1.5"></div>
+        <button class="btn ghost" id="sw" type="button">${signup ? t('haveAcc') : t('noAcc')}</button>
+        <button class="link" id="lg" type="button">${LANG === 'ar' ? 'English' : 'عربي'}</button>
+      </form>`;
     $('#sw').onclick = () => this.showLogin(!signup);
     $('#lg').onclick = () => { setLang(LANG === 'ar' ? 'en' : 'ar'); this.showLogin(signup); };
-    $('#go').onclick = async () => {
-      const email = $('#em').value.trim(), password = $('#pw').value;
-      $('#go').disabled = true; $('#err').textContent = '';
-      const r = signup ? await this.sb.auth.signUp({ email, password }) : await this.sb.auth.signInWithPassword({ email, password });
-      $('#go').disabled = false;
-      if (r.error) return ($('#err').textContent = r.error.message);
-      if (!r.data.session) return ($('#err').textContent = LANG === 'ar' ? 'افتح الإيميل واضغط على لينك التأكيد، وبعدين ادخل.' : 'Open your email, confirm, then log in.');
+    $('#lf').onsubmit = async (e) => {
+      e.preventDefault();
+      const email = $('#em').value.trim(), password = $('#pw').value, err = $('#err');
+      if (!email || !password) return (err.textContent = t('fillBoth'));
+      $('#go').disabled = true; err.textContent = '';
+      let r; try { r = signup ? await this.sb.auth.signUp({ email, password }) : await this.sb.auth.signInWithPassword({ email, password }); } catch (x) { r = { error: x }; }
+      if ($('#go')) $('#go').disabled = false;
+      if (r.error) return (err.textContent = this.authErr(r.error.message));
+      if (!r.data.session) return (err.textContent = t('confirmMail'));
       this.boot(r.data.user);
     };
+  },
+  // sign-in errors come in English from the server: say them in plain words
+  authErr(m) {
+    m = String(m || '');
+    if (/invalid login|invalid.*credentials/i.test(m)) return t('errLogin');
+    if (/not confirmed/i.test(m)) return t('confirmMail');
+    if (/already registered|already been registered/i.test(m)) return t('errExists');
+    if (/signups? not allowed|signup.*disabled/i.test(m)) return t('errClosed');
+    if (/different from the old|should be different/i.test(m)) return t('errSamePw');
+    if (/password/i.test(m)) return t('pwShort');
+    if (/rate|too many|security purposes/i.test(m)) return t('errMany');
+    if (/fetch|load failed|network|timeout/i.test(m)) return t('offline');
+    if (/invalid.*email|validate email/i.test(m)) return t('errEmail');
+    return t('error') + ' (' + m + ')';
   },
 
   showSetup() {
@@ -137,32 +200,45 @@ const U = (window.U = {
       const c = CITIES[$('#ct').value];
       const row = { id: this.uid, name, gender: $('#gd').value, lang: LANG, tz: Intl.DateTimeFormat().resolvedOptions().timeZone };
       if (c) Object.assign(row, { city: c[1], lat: c[2], lon: c[3] });
+      $('#ok').disabled = true;
       const { error } = await this.sb.from('profiles').upsert(row);
-      if (error) return this.toast(error.message);
+      if (error) { $('#ok').disabled = false; return this.toast(t('error')); }
       this.boot({ id: this.uid });
     };
   },
 
   // ---------- realtime ----------
-  connect() {
-    if (this.chan) this.sb.removeChannel(this.chan);
-    this.chan = this.sb.channel('us', { config: { broadcast: { self: false }, presence: { key: this.uid } } });
-    this.chan.on('broadcast', { event: '*' }, ({ event, payload }) => {
-      (this.handlers[event] || []).forEach((fn) => { try { fn(payload || {}); } catch (e) { console.error(e); } });
+  // both live channels on a fresh connection: after the phone sleeps the old one can look alive while nothing arrives.
+  // "us" is private: joining takes a signed-in account, so a stranger can't listen in, or ring and answer your calls
+  async connect(priv = true) {
+    const n = (this._cn = (this._cn || 0) + 1);
+    try { await Promise.race([this.sb.realtime.setAuth(), new Promise((r) => setTimeout(r, 3000))]); } catch (e) {} // the join carries my login
+    if (n !== this._cn) return; // a newer connect took over
+    const again = !!this.chan;
+    [this.chan, this.dbc].forEach((c) => c && this.sb.removeChannel(c));
+    if (again) try { this.sb.realtime.disconnect(); } catch (e) {}
+    const chan = (this.chan = this.sb.channel('us', { config: { private: priv, broadcast: { self: false }, presence: { key: this.uid } } }));
+    chan.on('broadcast', { event: '*' }, ({ event, payload }) => {
+      (this.handlers[event] || []).slice().forEach((fn) => { try { fn(payload || {}); } catch (e) { console.error(e); } });
     });
-    this.chan.on('presence', { event: 'sync' }, () => {
-      const st = this.chan.presenceState();
+    chan.on('presence', { event: 'sync' }, () => {
       const was = this.online;
-      this.online = Object.keys(st).some((k) => k !== this.uid);
+      this.online = Object.keys(chan.presenceState()).some((k) => k !== this.uid);
       if (was !== this.online) this.emitLocal('presence');
     });
-    this.chan.subscribe(async (s) => {
-      if (s === 'SUBSCRIBED') { await this.chan.track({ at: Date.now() }); this.emitLocal('connected'); }
+    chan.subscribe(async (s, err) => {
+      if (this.chan !== chan) return;
+      if (s === 'SUBSCRIBED') { await chan.track({ at: Date.now() }); this.emitLocal('connected'); }
+      // no private channel on this server: use the ordinary one
+      else if (priv && s === 'CHANNEL_ERROR' && /unauthorized|permission/i.test(String((err && err.message) || err || ''))) this.connect(false);
     });
+    this.dbc = this.sb.channel('db')
+      .on('postgres_changes', { event: '*', schema: 'public' }, (p) => this.emitLocal('db:' + p.table, p))
+      .subscribe();
   },
   on(ev, fn) { (this.handlers[ev] = this.handlers[ev] || []).push(fn); },
   off(ev, fn) { this.handlers[ev] = (this.handlers[ev] || []).filter((f) => f !== fn); },
-  emitLocal(ev, p = {}) { (this.handlers[ev] || []).forEach((fn) => fn(p)); },
+  emitLocal(ev, p = {}) { (this.handlers[ev] || []).slice().forEach((fn) => { try { fn(p); } catch (e) { console.error(ev, e); } }); },
   send(ev, payload = {}) { if (this.chan) this.chan.send({ type: 'broadcast', event: ev, payload }); },
   push(type, tag) { this.sb.functions.invoke('push', { body: { type, tag } }).catch(() => {}); },
 
@@ -171,7 +247,7 @@ const U = (window.U = {
       this.sb.from('profiles').update({ last_seen: new Date().toISOString() }).eq('id', this.uid).then(() => {});
       this.chan && this.chan.untrack();
     } else {
-      if (!this.chan || this.chan.state !== 'joined') this.connect(); else this.chan.track({ at: Date.now() });
+      if (!this.chan || this.chan.state !== 'joined' || Date.now() - (this._hiddenAt || 0) > 15000) this.connect(); else this.chan.track({ at: Date.now() });
       if (localStorage.getItem('us_pin') && Date.now() - (this._hiddenAt || 0) > 60000) this.askPin();
       this.emitLocal('resume');
       this.refreshUnread();
@@ -180,16 +256,16 @@ const U = (window.U = {
   },
 
   watchTables() {
-    this.sb.channel('db')
-      .on('postgres_changes', { event: '*', schema: 'public' }, (p) => this.emitLocal('db:' + p.table, p))
-      .subscribe();
-    this.on('db:profiles', async () => { await this.loadProfiles(); this.emitLocal('profiles'); });
+    // "last seen" changes all day long: only a change you can see redraws the page
+    const look = () => JSON.stringify([this.me, this.partner].map((p) => p && [p.name, p.gender, p.partner_nick, p.avatar, p.mood, p.city, p.lat, p.lon, p.tz]));
+    this.on('db:profiles', async () => { const was = look(); await this.loadProfiles(); this.emitLocal('profiles', { look: was !== look() }); });
     this.on('db:messages', () => this.refreshUnread());
   },
 
   async refreshUnread() {
     if (!this.uid) return;
-    const { count } = await this.sb.from('messages').select('id', { count: 'exact', head: true }).neq('sender', this.uid).is('seen_at', null);
+    const { count, error } = await this.sb.from('messages').select('id', { count: 'exact', head: true }).neq('sender', this.uid).is('seen_at', null);
+    if (error) return;
     this.unread = count || 0;
     this.renderTabs();
     if (navigator.setAppBadge) (this.unread ? navigator.setAppBadge(this.unread) : navigator.clearAppBadge()).catch(() => {});
@@ -201,20 +277,33 @@ const U = (window.U = {
     const nav = $('#tabs');
     nav.classList.remove('hidden');
     nav.innerHTML = tabs.map(([k, ic]) => { const on = this.tab === k || (k === 'more' && !tabs.some((x) => x[0] === this.tab)); return `<button data-k="${k}" class="${on ? 'on' : ''}">${I(on ? ic + 'F' : ic)}${t(k)}${k === 'chat' && this.unread ? `<span class="badge">${this.unread}</span>` : ''}</button>`; }).join('');
-    $$('#tabs button').forEach((b) => (b.onclick = () => this.go(b.dataset.k)));
+    // the tab you are already on scrolls to the top (the chat to its last message), like any iPhone app
+    $$('#tabs button').forEach((b) => (b.onclick = () => {
+      if (b.dataset.k !== this.tab) return this.go(b.dataset.k);
+      if (this.tab === 'chat') return window.Chat && Chat.toEnd(true);
+      const v = $('#view'); if (v.scrollTo) v.scrollTo({ top: 0, behavior: 'smooth' });
+    }));
   },
   go(name, arg) {
     if (!this.screens[name]) name = 'home';
+    const old = $('#view'), same = name === this.tab, keep = same ? old.scrollTop : 0;
     if (this._leave) { try { this._leave(); } catch (e) {} this._leave = null; }
+    if (!same) $$('.sheet-bg').forEach((s) => (s._close ? s._close() : s.remove()));
     this.tab = name;
     history.replaceState(null, '', '#' + name);
-    const v = $('#view');
-    v.className = 'screen';
-    v.scrollTop = 0;
+    // every visit draws into its own new element: a slow screen you already left can't write over the current one
+    const v = document.createElement('div'); v.id = 'view'; v.className = 'screen'; old.replaceWith(v);
     this.renderTabs();
-    this.screens[name](v, arg);
+    // the same page drawn again (something changed) stays where you were reading
+    let r; try { r = this.screens[name](v, arg); } catch (e) { r = Promise.reject(e); }
+    return Promise.resolve(r).then(() => { if (keep && v.isConnected) v.scrollTop = keep; }).catch((e) => {
+      console.error(name, e); if (v.isConnected && !v.textContent.trim()) { v.innerHTML = `<div class="card center" style="margin-top:30vh">${t('error')}<button class="btn" style="margin-top:12px" id="again">${t('retry')}</button></div>`; $('#again').onclick = () => this.go(name, arg); }
+    });
   },
-  onLeave(fn) { this._leave = fn; },
+  // something you saved is ready: draw its page again, unless you have moved on to another one
+  again(name) { if (this.tab === name) this.go(name); },
+  // what to clean up when leaving; a screen that finished loading after you left cleans up right away
+  onLeave(fn, v) { if (v && !v.isConnected) { try { fn(); } catch (e) {} return; } this._leave = fn; },
   // iOS large title, with an optional back button and right-side button
   title(text, back, right = '') {
     return `${back ? `<button class="backbtn" onclick="U.go('${back}')">${I('back', 26)}${t(back)}</button>` : ''}<div class="titlebar"><h1>${text}</h1>${right}</div>`;
@@ -229,48 +318,94 @@ const U = (window.U = {
   sheet(html, onMount) {
     const bg = document.createElement('div'); bg.className = 'sheet-bg';
     bg.innerHTML = `<div class="sheet"><div class="grab"></div>${html}</div>`;
-    bg.onclick = (e) => { if (e.target === bg) bg.remove(); };
+    const sh = bg.firstElementChild, hooks = [];
+    const close = () => { if (bg._gone) return; bg._gone = true; hooks.splice(0).forEach((f) => { try { f(); } catch (e) {} }); bg.remove(); };
+    close.on = (fn) => hooks.push(fn); // runs when the sheet goes away, however it was closed (stops a recording, for example)
+    bg._close = close;
+    // tapping outside or pulling down closes it; something you wrote isn't thrown away without asking
+    const dismiss = async () => { const dirty = $$('textarea', sh).some((x) => x.value.trim() && x.value !== x.defaultValue); if (dirty && !(await this.ask(t('discard'), t('discardYes')))) return false; close(); return true; };
+    bg.onclick = (e) => { if (e.target === bg) dismiss(); };
+    const grab = sh.firstElementChild; let y0 = null, dy = 0;
+    grab.addEventListener('pointerdown', (e) => { y0 = e.clientY; dy = 0; sh.style.animation = 'none'; sh.style.transition = 'none'; try { grab.setPointerCapture(e.pointerId); } catch (x) {} });
+    grab.addEventListener('pointermove', (e) => { if (y0 === null) return; dy = Math.max(0, e.clientY - y0); sh.style.transform = `translateY(${dy}px)`; });
+    const up = async () => { if (y0 === null) return; y0 = null; sh.style.transition = 'transform .22s ease'; if (dy > 80 && (await dismiss())) return; sh.style.transform = ''; };
+    grab.addEventListener('pointerup', up); grab.addEventListener('pointercancel', up);
     document.body.appendChild(bg);
-    const close = () => bg.remove();
-    onMount && onMount(bg.querySelector('.sheet'), close);
+    onMount && onMount(sh, close);
     return close;
   },
+  // an iPhone-style question box in the app's own words: resolves true for yes
+  ask(msg, yes = t('yes'), bad = true) {
+    return new Promise((res) => {
+      const el = document.createElement('div'); el.className = 'ask-bg'; el.setAttribute('role', 'alertdialog');
+      el.innerHTML = `<div class="ask"><div class="ask-t">${h(msg)}</div><div class="ask-b"><button data-v="">${t('cancel')}</button><button data-v="1" class="${bad ? 'bad' : ''}">${h(yes)}</button></div></div>`;
+      el.onclick = (e) => { const b = e.target.closest('button'); if (!b && e.target !== el) return; el.remove(); res(!!(b && b.dataset.v)); };
+      document.body.appendChild(el);
+    });
+  },
+  askDel() { return this.ask(t('confirmDelete'), t('delete')); },
   burst(emoji) {
     const el = document.createElement('div'); el.id = 'burst'; el.textContent = emoji; document.body.appendChild(el);
     setTimeout(() => el.remove(), 1700);
   },
-  beep(freq = 660, ms = 160) {
+  ac() { const a = this._ac || (this._ac = new (window.AudioContext || window.webkitAudioContext)()); if (a.state !== 'running' && a.resume) a.resume().catch(() => {}); return a; },
+  beep(freq = 660, ms = 160, vol = 0.08) {
     try {
-      const ac = this._ac || (this._ac = new (window.AudioContext || window.webkitAudioContext)());
+      const ac = this.ac();
       const o = ac.createOscillator(), g = ac.createGain();
-      o.frequency.value = freq; g.gain.value = 0.08; o.connect(g); g.connect(ac.destination);
+      o.frequency.value = freq; g.gain.value = vol; o.connect(g); g.connect(ac.destination);
       o.start(); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + ms / 1000); o.stop(ac.currentTime + ms / 1000);
     } catch (e) {}
   },
 
+  // the phone's own voice, in Arabic or English by the words. Picks a voice the phone really has, or Arabic comes out silent
+  speak(text, { pitch = 1, rate = 1, volume = 1, max = 4000 } = {}) {
+    if (!('speechSynthesis' in window) || (window.Calls && Calls.cur)) return Promise.resolve();
+    return new Promise((res) => {
+      const u = new SpeechSynthesisUtterance(text), ar = /[\u0600-\u06FF]/.test(text);
+      const vs = speechSynthesis.getVoices().filter((x) => x.lang.slice(0, 2) === (ar ? 'ar' : 'en')), v = vs.find((x) => x.lang === (ar ? 'ar-EG' : 'en-US')) || vs[0];
+      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = ar ? 'ar-SA' : 'en-US';
+      u.pitch = pitch; u.rate = rate; u.volume = volume; u.onend = u.onerror = res; speechSynthesis.cancel(); speechSynthesis.speak(u); setTimeout(res, max);
+    });
+  },
+
   // ---------- media ----------
+  // a second copy of a photo, so deleting it in one place doesn't break the other
+  async copyMedia(path, folder) {
+    const to = `${folder}/${this.uid}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${path.split('.').pop()}`;
+    const { error } = await this.sb.storage.from('media').copy(path, to); if (error) throw error; return to;
+  },
   async upload(blob, folder, ext) {
     const path = `${folder}/${this.uid}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
-    const { error } = await this.sb.storage.from('media').upload(path, blob, { contentType: blob.type, upsert: false });
+    const { error } = await this.sb.storage.from('media').upload(path, blob, { contentType: blob.type, upsert: false, cacheControl: '31536000' });
     if (error) throw error;
     if (folder === 'chat') this.cleanupMedia();
     return path;
   },
   async mediaUrl(path) {
     if (!path) return '';
-    const c = this.mediaCache[path];
-    if (c && c.exp > Date.now()) return c.url;
-    const { data } = await this.sb.storage.from('media').createSignedUrl(path, 60 * 60 * 24);
-    const url = data ? data.signedUrl : '';
-    this.mediaCache[path] = { url, exp: Date.now() + 23 * 3600 * 1000 };
-    return url;
+    if (!this._mc) { this._mc = {}; try { this._mc = JSON.parse(localStorage.getItem('us_media') || '{}'); } catch (e) {} }
+    const c = this.mediaCache[path] || this._mc[path];
+    if (c && c.url && c.exp > Date.now()) return c.url;
+    // links last a week and are kept on the phone, so photos open from the phone instead of downloading again
+    const wait = (this._mw = this._mw || {}); if (wait[path]) return wait[path];
+    return (wait[path] = (async () => {
+      let url = '';
+      try { const { data } = await this.sb.storage.from('media').createSignedUrl(path, 7 * 86400); url = (data && data.signedUrl) || ''; } catch (e) {}
+      delete wait[path];
+      if (url) {
+        this.mediaCache[path] = { url, exp: Date.now() + 6 * 86400e3 };
+        clearTimeout(this._mct); this._mct = setTimeout(() => { try { const all = Object.assign({}, this._mc, this.mediaCache), now = Date.now(); this._mc = Object.fromEntries(Object.entries(all).filter(([, x]) => x.url && x.exp > now && !/^blob:|^data:/.test(x.url)).slice(-200)); localStorage.setItem('us_media', JSON.stringify(this._mc)); } catch (e) {} }, 1500);
+      }
+      return url;
+    })());
   },
   async fillMedia(root) {
-    for (const el of $$('[data-media]', root)) {
-      const url = await this.mediaUrl(el.dataset.media);
+    await Promise.all($$('[data-media]', root).map(async (el) => {
+      const url = await this.mediaUrl(el.dataset.media); if (!url) return;
       if (el.tagName === 'DIV') el.style.backgroundImage = `url("${url}")`; else el.src = url;
       el.removeAttribute('data-media');
-    }
+    }));
   },
   // shrink photos before upload so the free space lasts
   async compress(file, max = 1600, q = 0.8) {
@@ -300,14 +435,19 @@ const U = (window.U = {
     } finally { this._cleaning = false; }
   },
 
+  // the microphone or camera didn't open: say what to do about it
+  micErr(e) { return /NotAllowed|Permission|Security/i.test((e && (e.name + ' ' + e.message)) || '') ? t('micDenied') : t('error'); },
+
   // ---------- time ----------
-  fmtTime(d, tz) { try { return new Date(d).toLocaleTimeString(LANG === 'ar' ? 'ar-EG' : 'en-GB', { hour: 'numeric', minute: '2-digit', timeZone: tz || undefined }); } catch (e) { return new Date(d).toLocaleTimeString(); } },
-  fmtDate(d) { return new Date(d).toLocaleDateString(LANG === 'ar' ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); },
+  loc() { return LANG === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB'; }, // Arabic words with the same 123 digits everywhere
+  day(d = new Date()) { const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }, // today on this phone, not in London
+  fmtTime(d, tz) { try { return new Date(d).toLocaleTimeString(this.loc(), { hour: 'numeric', minute: '2-digit', timeZone: tz || undefined }); } catch (e) { return new Date(d).toLocaleTimeString(); } },
+  fmtDate(d) { return new Date(d).toLocaleDateString(this.loc(), { day: 'numeric', month: 'long', year: 'numeric' }); },
   ago(d) {
     const s = (Date.now() - new Date(d)) / 1000;
     if (s < 60) return LANG === 'ar' ? 'دلوقتي' : 'just now';
-    if (s < 3600) return LANG === 'ar' ? `من ${Math.floor(s / 60)} دقيقة` : `${Math.floor(s / 60)} min ago`;
-    if (s < 86400) return LANG === 'ar' ? `من ${Math.floor(s / 3600)} ساعة` : `${Math.floor(s / 3600)} h ago`;
+    if (s < 3600) return LANG === 'ar' ? `من ${nAr(Math.floor(s / 60), 'min')}` : `${Math.floor(s / 60)} min ago`;
+    if (s < 86400) return LANG === 'ar' ? `من ${nAr(Math.floor(s / 3600), 'hour')}` : `${Math.floor(s / 3600)} h ago`;
     return this.fmtDate(d);
   },
   status() {
@@ -323,23 +463,46 @@ const U = (window.U = {
 
   // ---------- settings (shared dates) ----------
   async getSettings() {
-    const { data } = await this.sb.from('settings').select('*');
-    const o = {}; (data || []).forEach((r) => (o[r.key] = r.value)); return o;
+    const { data, error } = await this.sb.from('settings').select('*').in('key', ['since_date', 'wedding_date', 'meet_date']);
+    if (error || !data) { try { return JSON.parse(localStorage.getItem('us_set') || '{}'); } catch (e) { return {}; } }
+    const o = {}; data.forEach((r) => (o[r.key] = r.value));
+    try { localStorage.setItem('us_set', JSON.stringify(o)); } catch (e) {}
+    return o;
+  },
+  // a shared list or object kept under one settings key. A failed read throws, so a bad connection can't replace it with an empty one
+  async getJson(key, def) {
+    const { data, error } = await this.sb.from('settings').select('value').eq('key', key).maybeSingle();
+    if (error) throw error;
+    if (!data || !data.value) return def;
+    try { return JSON.parse(data.value); } catch (e) { return def; }
   },
   setSetting(key, value) { return this.sb.from('settings').upsert({ key, value }); },
 
   // ---------- iPhone app (native) ----------
   nativeSetup() {
-    const tabFor = (type) => (['call', 'video', 'missed'].includes(type) ? 'calls' : type === 'letter' ? 'letters' : ['moon', 'moonboth'].includes(type) ? 'moon' : type === 'game' ? 'games' : 'chat');
-    P.PushNotifications.addListener('registration', async ({ value }) => {
-      if (!this.uid) return (this._apns = value);
-      await this.sb.from('push_subs').upsert({ endpoint: 'apns:' + value, owner: this.uid, sub: { apns: value } });
-    });
+    // while typing, the tab bar steps aside so the message box sits right on the keyboard
+    if (P.Keyboard) { P.Keyboard.addListener('keyboardWillShow', () => document.body.classList.add('kb')); P.Keyboard.addListener('keyboardWillHide', () => document.body.classList.remove('kb')); }
+    const tabFor = (type) => (['call', 'video', 'missed'].includes(type) ? 'calls' : type === 'letter' ? 'letters' : ['moon', 'moonboth'].includes(type) ? 'moon' : type === 'game' ? 'games' : ['vent', 'heard'].includes(type) ? 'vent' : ['thought', 'comment'].includes(type) ? 'thoughts' : type === 'koko' ? 'parrot' : type === 'quiz' ? 'quiz' : type === 'touch' ? 'home' : 'chat');
+    P.PushNotifications.addListener('registration', ({ value }) => { this._apns = value; if (this.uid) this.saveApns(); });
     P.PushNotifications.addListener('pushNotificationActionPerformed', (a) => {
       const d = (a.notification && a.notification.data) || {};
-      setTimeout(() => this.uid && this.go(tabFor(d.type)), 300);
+      // tapped while the app was closed: wait until it has opened
+      const open = (n) => { if (!this.uid || $('#tabs').classList.contains('hidden')) return n > 0 && setTimeout(() => open(n - 1), 400); this.go(tabFor(d.type)); if (d.type === 'touch' && window.Extras) Extras.touch(); };
+      setTimeout(() => open(40), 300);
     });
     P.App.addListener('appStateChange', ({ isActive }) => { if (isActive) P.PushNotifications.removeAllDeliveredNotifications().catch(() => {}); });
+  },
+  saveApns() { return this.sb.from('push_subs').upsert({ endpoint: 'apns:' + this._apns, owner: this.uid, sub: { apns: this._apns } }).then(() => {}, () => {}); },
+  // leaving this account: this phone must stop getting its notifications, and the next account starts clean
+  async logout() {
+    try {
+      let ep = this._apns ? 'apns:' + this._apns : null;
+      if (!NATIVE && navigator.serviceWorker) { const reg = await navigator.serviceWorker.getRegistration(), sub = reg && (await reg.pushManager.getSubscription()); if (sub) ep = sub.endpoint; }
+      if (ep) await this.sb.from('push_subs').delete().eq('endpoint', ep);
+    } catch (e) {}
+    try { await this.sb.auth.signOut(); } catch (e) {}
+    ['us_pin', 'us_prof', 'us_set', 'us_media', 'us_outbox', 'us_chat', 'us_koko', 'us_koko_wk_seen', 'us_koko_stage'].forEach((k) => localStorage.removeItem(k));
+    location.reload();
   },
   haptic(kind = 'heavy') {
     if (NATIVE) { if (kind === 'beat') P.Haptics.vibrate({ duration: 300 }).catch(() => {}); else P.Haptics.impact({ style: kind === 'light' ? 'LIGHT' : 'HEAVY' }).catch(() => {}); }
@@ -385,9 +548,11 @@ const U = (window.U = {
       const draw = () => {
         el.innerHTML = `${I('lock', 34)}<div style="font-size:20px">${t('enterPin')}</div>
           <div class="pin-dots">${[0, 1, 2, 3].map((i) => `<span class="${i < v.length ? 'f' : ''}"></span>`).join('')}</div>
-          <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, '⌫'].map((k) => `<button data-k="${k}">${k}</button>`).join('')}</div>`;
-        $$('button', el).forEach((b) => (b.onclick = async () => {
-          const k = b.dataset.k; if (k === '') return;
+          <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, '⌫'].map((k) => `<button data-k="${k}" ${k === '' ? 'aria-hidden="true" tabindex="-1"' : ''}>${k}</button>`).join('')}</div>
+          <button class="link" id="fpin" style="font-size:15px">${t('forgotPin')}</button>`;
+        $('#fpin', el).onclick = async () => { if (await this.ask(t('forgotPinAsk'), t('logout'))) this.logout(); };
+        $$('.pad button', el).forEach((b) => (b.onclick = async () => {
+          const k = b.dataset.k; if (k === '' || (v.length === 4 && k !== '⌫')) return;
           v = k === '⌫' ? v.slice(0, -1) : (v + k).slice(0, 4);
           draw();
           if (v.length === 4) {
@@ -435,6 +600,9 @@ function drawSky() {
   requestAnimationFrame(loop);
 }
 
+// the counter starts at midnight in Egypt on that day, so it reads the same on both phones
+const sinceDay = (v) => new Date(new Date(+new Date(v) + 7200e3).toISOString().slice(0, 10) + 'T00:00:00+02:00');
+
 // ================= HOME =================
 U.screens.home = async (v) => {
   const me = U.me, p = U.partner;
@@ -460,14 +628,18 @@ U.screens.home = async (v) => {
     $('#tmB') && ($('#tmB').textContent = p && p.tz ? U.fmtTime(Date.now(), p.tz) : '—');
     $$('[data-cd]').forEach((el) => (el.textContent = countdown(el.dataset.cd).txt));
     $$('[data-since]').forEach((el) => {
-      const ms = Math.max(0, Date.now() - new Date(String(el.dataset.since).slice(0, 10) + 'T00:00:00')), d = Math.floor(ms / 86400000), r = Math.floor((ms % 86400000) / 1000);
+      const ms = Math.max(0, Date.now() - sinceDay(el.dataset.since)), d = Math.floor(ms / 86400000), r = Math.floor((ms % 86400000) / 1000);
       const p2 = (n) => String(n).padStart(2, '0');
-      el.innerHTML = `<span class="sd">${d}</span> <span class="su">${t('days')}</span><span class="sclock">${p2(Math.floor(r / 3600))}:${p2(Math.floor(r / 60) % 60)}:${p2(r % 60)}</span>`;
+      el.innerHTML = `<span class="sd">${d}</span> <span class="su">${nWord(d, 'day')}</span><span class="sclock">${p2(Math.floor(r / 3600))}:${p2(Math.floor(r / 60) % 60)}:${p2(r % 60)}</span>`;
     });
   };
+  tick();
   const st = await U.getSettings();
+  if (!v.isConnected) return;
   const ctr = (key, label, mode) => {
     const val = st[key];
+    // the wedding day came: the countdown becomes "married for"
+    if (val && mode !== 'since' && new Date(val) < Date.now()) { label = t('marriedFor'); mode = 'since'; }
     if (!val) return `<button class="cell plain" data-set="${key}"><span class="grow">${label}</span><span class="link">${t('setDate')}</span></button>`;
     return `<button class="cell plain counter" data-set="${key}" style="display:block"><div class="lbl">${label}</div><div class="big" ${mode === 'since' ? `data-since="${val}"` : `data-cd="${val}"`}></div></button>`;
   };
@@ -479,7 +651,7 @@ U.screens.home = async (v) => {
   tick(); const iv = setInterval(tick, 1000);
   const onP = () => { const e = $('#hst'); if (e) e.textContent = U.status(); };
   U.on('presence', onP);
-  U.onLeave(() => { clearInterval(iv); U.off('presence', onP); });
+  U.onLeave(() => { clearInterval(iv); U.off('presence', onP); }, v);
   $('#gear').onclick = () => U.go('profile');
   $('#miss').onclick = () => Chat.sendMiss();
   $('#touchB').onclick = () => Extras.touch();
@@ -493,12 +665,18 @@ function editDate(key, cur) {
   const val = cur ? new Date(cur) : new Date();
   const local = new Date(val.getTime() - val.getTimezoneOffset() * 60000).toISOString().slice(0, isSince ? 10 : 16);
   U.sheet(`<h3>${lbl}</h3><input id="dt" type="${isSince ? 'date' : 'datetime-local'}" value="${local}"><div class="row" style="margin-top:12px"><button class="btn" id="sv">${t('save')}</button>${cur ? `<button class="btn ghost" id="rm">${t('delete')}</button>` : ''}</div>`, (s, close) => {
-    $('#sv', s).onclick = async () => { const d = $('#dt', s).value; if (!d) return; await U.setSetting(key, new Date(d).toISOString()); close(); U.go('home'); };
-    const rm = $('#rm', s); if (rm) rm.onclick = async () => { await U.sb.from('settings').delete().eq('key', key); close(); U.go('home'); };
+    $('#sv', s).onclick = async () => { const d = $('#dt', s).value; if (!d) return; const { error } = await U.setSetting(key, new Date(d).toISOString()); if (error) return U.toast(t('error')); close(); U.again('home'); };
+    const rm = $('#rm', s); if (rm) rm.onclick = async () => { const { error } = await U.sb.from('settings').delete().eq('key', key); if (error) return U.toast(t('error')); close(); U.again('home'); };
   });
 }
-U.on('db:settings', (p) => { const k = (p && p.new && p.new.key) || ''; if (/^recv:/.test(k)) return; if (U.tab === 'home') U.go('home'); });
-U.on('profiles', () => { if (U.tab === 'home') U.go('home'); });
+// home redraws only when something on it changed; Koko's news redraws just his card
+U.on('db:settings', (p) => {
+  if (U.tab !== 'home') return;
+  const k = (p && ((p.new && p.new.key) || (p.old && p.old.key))) || '';
+  if (/^(since|wedding|meet)_date$/.test(k)) U.go('home');
+  else if (k === 'parrot' && window.Parrot) Parrot.card($('#petCard'));
+});
+U.on('profiles', (p) => { if (U.tab !== 'home') return; if (p.look) return U.go('home'); const e = $('#hst'); if (e) e.textContent = U.status(); });
 
 // ================= MORE =================
 U.screens.more = (v) => {
@@ -517,6 +695,7 @@ U.screens.profile = async (v) => {
   const cityIdx = CITIES.findIndex((c) => c[1] === me.city);
   const moods = ['😊', '🥰', '😴', '😔', '😤', '🤒', '🤩', '😌', '🥺', '😂'];
   const push = await U.pushEnabled();
+  if (!v.isConnected) return;
   const sq = (ic, col) => `<span class="sq" style="background:var(--${col})">${I(ic)}</span>`;
   v.innerHTML = `${U.title(t('settings'), 'more')}
     <div class="center" style="margin:6px 0 18px"><button id="av" style="display:inline-block">${U.avatarHtml(me)}</button><div class="link" style="font-size:15px;margin-top:6px">${t('edit')}</div></div>
@@ -544,8 +723,13 @@ U.screens.profile = async (v) => {
   U.fillMedia(v);
   $('#av').onclick = async () => {
     const f = await U.pickImage(); if (!f) return;
-    const path = await U.upload(await U.compress(f, 600), 'avatars', 'jpg');
-    await U.sb.from('profiles').update({ avatar: path }).eq('id', U.uid); await U.loadProfiles(); U.go('profile');
+    U.toast(t('loading'));
+    try {
+      const path = await U.upload(await U.compress(f, 600), 'avatars', 'jpg'), was = U.me.avatar;
+      const { error } = await U.sb.from('profiles').update({ avatar: path }).eq('id', U.uid); if (error) throw error;
+      if (was) U.sb.storage.from('media').remove([was]);
+      await U.loadProfiles(); if (v.isConnected) $('#av').innerHTML = U.avatarHtml(U.me), U.fillMedia(v);
+    } catch (e) { U.toast(t('error')); }
   };
   $('#sv').onclick = async () => {
     const c = CITIES[$('#ct').value];
@@ -554,24 +738,31 @@ U.screens.profile = async (v) => {
     if (c) Object.assign(row, { city: c[1], lat: c[2], lon: c[3] });
     const { error } = await U.sb.from('profiles').update(row).eq('id', U.uid);
     if (error) return U.toast(t('error'));
-    setLang(lang); await U.loadProfiles(); U.toast('✓'); U.go('profile');
+    setLang(lang); await U.loadProfiles(); U.toast('✓'); U.again('profile');
   };
-  $$('[data-m]', v).forEach((b) => (b.onclick = async () => { await U.sb.from('profiles').update({ mood: b.dataset.m }).eq('id', U.uid); await U.loadProfiles(); U.go('profile'); }));
+  // the mood saves by itself and leaves whatever you were typing alone; tap it again to clear it
+  $$('[data-m]', v).forEach((b) => (b.onclick = async () => {
+    const m = U.me.mood === b.dataset.m ? null : b.dataset.m;
+    const { error } = await U.sb.from('profiles').update({ mood: m }).eq('id', U.uid); if (error) return U.toast(t('error'));
+    U.me.mood = m; if (!v.isConnected) return; U.haptic('light');
+    $$('[data-m]', v).forEach((x) => { x.style.background = x.dataset.m === m ? 'var(--fill2)' : ''; x.style.borderRadius = '10px'; });
+    $('#av').innerHTML = U.avatarHtml(U.me); U.fillMedia(v);
+  }));
   $('#wp').onclick = async () => {
     const f = await U.pickImage(); if (!f) return;
     const b = await U.compress(f, 1200, 0.7);
-    const r = new FileReader(); r.onload = () => { try { localStorage.setItem('us_wall', r.result); U.toast('✓'); U.go('profile'); } catch (e) { U.toast(t('error')); } }; r.readAsDataURL(b);
+    const r = new FileReader(); r.onload = () => { try { localStorage.setItem('us_wall', r.result); U.toast('✓'); U.again('profile'); } catch (e) { U.toast(t('error')); } }; r.readAsDataURL(b);
   };
   const wpx = $('#wpx'); if (wpx) wpx.onclick = () => { localStorage.removeItem('us_wall'); U.go('profile'); };
-  $('#pin').onclick = () => {
-    if (localStorage.getItem('us_pin')) { localStorage.removeItem('us_pin'); return U.go('profile'); }
+  $('#pin').onclick = async () => {
+    if (localStorage.getItem('us_pin')) { if (await U.ask(t('pinOff'), t('yes'))) { localStorage.removeItem('us_pin'); U.again('profile'); } return; }
     U.sheet(`<h3>${t('setPin')}</h3><input id="pn" inputmode="numeric" maxlength="4" pattern="[0-9]*" style="font-size:28px;text-align:center;letter-spacing:12px"><button class="btn" id="ok" style="margin-top:12px">${t('save')}</button>`, (s, close) => {
-      $('#ok', s).onclick = async () => { const p = $('#pn', s).value; if (!/^\d{4}$/.test(p)) return; localStorage.setItem('us_pin', await sha(p)); close(); U.go('profile'); };
+      $('#ok', s).onclick = async () => { const p = $('#pn', s).value.replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)); if (!/^\d{4}$/.test(p)) return U.toast(t('setPin')); localStorage.setItem('us_pin', await sha(p)); close(); U.again('profile'); };
     });
   };
   $('#ouch').onclick = () => ouchSheet();
   $('#thm').onclick = () => U.themeSheet();
-  $('#nt').onclick = async () => { if (await U.enablePush()) U.go('profile'); };
+  $('#nt').onclick = async () => { if (await U.enablePush()) U.again('profile'); };
   // change your own password (e.g. after someone else set it up for you)
   $('#cpw').onclick = () => U.sheet(`<h3>${t('changePw')}</h3>
       <input id="np1" type="password" autocomplete="new-password" placeholder="${t('newPw')}">
@@ -584,22 +775,20 @@ U.screens.profile = async (v) => {
       if (a.length < 6) return (e.textContent = t('pwShort'));
       if (a !== b) return (e.textContent = t('pwNoMatch'));
       const { error } = await U.sb.auth.updateUser({ password: a });
-      if (error) return (e.textContent = error.message);
+      if (error) return (e.textContent = U.authErr(error.message));
       close(); U.toast(t('pwChanged'));
     };
   });
-  $('#lo').onclick = async () => { await U.sb.auth.signOut(); localStorage.removeItem('us_pin'); location.reload(); };
+  $('#lo').onclick = async () => { if (await U.ask(t('logoutAsk'), t('logout'))) U.logout(); };
 };
 
 // ---------- my "ouch" voices (played on my 3D figure when it is hit) ----------
-async function ouchList(uid) {
-  const { data } = await U.sb.from('settings').select('value').eq('key', 'ouch:' + uid).maybeSingle();
-  try { return JSON.parse((data && data.value) || '[]'); } catch (e) { return []; }
-}
+function ouchList(uid) { return U.getJson('ouch:' + uid, []); }
 function ouchSheet() {
   U.sheet(`<h3>${tMe('ouchVoice')}</h3><div class="muted" style="margin-bottom:12px">${tMe('ouchHelp')}</div><div id="ol" class="group"></div>
-    <button class="btn" id="orec" style="margin-top:12px">${I('mic', 20)} ${t('ouchRec')}</button>`, (s) => {
-    let list = [], rec = null, stopT;
+    <button class="btn" id="orec" style="margin-top:12px" disabled>${I('mic', 20)} ${t('ouchRec')}</button>`, (s, close) => {
+    let list = [], rec = null, stopT, gone = false;
+    close.on(() => { gone = true; clearTimeout(stopT); if (rec) { rec._drop = true; rec.stop(); rec = null; } });
     const save = () => U.setSetting('ouch:' + U.uid, JSON.stringify(list));
     const draw = () => {
       $('#ol', s).classList.toggle('hidden', !list.length);
@@ -615,19 +804,20 @@ function ouchSheet() {
       if (rec) return stop();
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (gone) return stream.getTracks().forEach((tr) => tr.stop());
         const mime = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm';
         const r = new MediaRecorder(stream, { mimeType: mime }); const chunks = [];
         r.ondataavailable = (e) => e.data.size && chunks.push(e.data);
         r.onstop = async () => {
           stream.getTracks().forEach((tr) => tr.stop());
-          if (!chunks.length) return;
+          if (r._drop || !chunks.length) return;
           try { const p = await U.upload(new Blob(chunks, { type: mime }), 'voices', mime.includes('mp4') ? 'm4a' : 'webm'); list.push(p); await save(); draw(); }
           catch (e) { U.toast(t('error')); }
         };
         r.start(); rec = r; draw();
         stopT = setTimeout(stop, 2500); // short sounds only
-      } catch (e) { U.toast(t('error')); }
+      } catch (e) { U.toast(U.micErr(e)); }
     };
-    ouchList(U.uid).then((l) => { list = l; draw(); });
+    ouchList(U.uid).then((l) => { if (gone) return; list = l; $('#orec', s).disabled = false; draw(); }).catch(() => { close(); U.toast(t('offline')); });
   });
 }

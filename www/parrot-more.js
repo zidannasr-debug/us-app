@@ -22,18 +22,17 @@ const ParrotMore = (window.ParrotMore = {
   },
   async checkPending() {
     if (!U.uid) return;
-    const { data } = await U.sb.from('settings').select('*').eq('key', 'kokoMsg:' + U.uid).maybeSingle();
-    if (!data) return;
-    let list = []; try { list = JSON.parse(data.value || '[]'); } catch (e) {}
-    await U.sb.from('settings').delete().eq('key', 'kokoMsg:' + U.uid);
-    for (const m of list) await this.receive(m, true);
+    let list = []; try { list = await U.getJson('kokoMsg:' + U.uid, []); } catch (e) { return; }
+    for (const m of list) await this.receive(m);
   },
-  async receive(m, fromStore) {
+  // a message leaves the waiting list only after you've seen it, so closing the app early doesn't lose it
+  async receive(m) {
     if (!m || m.from === U.uid) return;
     const seen = (this._seen = this._seen || {}); if (seen[m.id]) return; seen[m.id] = 1;
-    if (!fromStore) U.sb.from('settings').delete().eq('key', 'kokoMsg:' + U.uid).then(() => {}, () => {});
     if (window.__introP) await window.__introP;
-    await new Promise((res) => this.showDelivery(m, res));
+    const wait = this._line || Promise.resolve(); // one card at a time
+    await (this._line = wait.then(() => new Promise((res) => this.showDelivery(m, res))));
+    try { const key = 'kokoMsg:' + U.uid, left = (await U.getJson(key, [])).filter((x) => x.id !== m.id); await (left.length ? U.setSetting(key, JSON.stringify(left)) : U.sb.from('settings').delete().eq('key', key)); } catch (e) {}
   },
   showDelivery(m, done) {
     const el = document.createElement('div'); el.className = 'pm-deliver';
@@ -52,18 +51,20 @@ const ParrotMore = (window.ParrotMore = {
     let voice = null;
     U.sheet(`<h3>📨 ${t('pmSend')}</h3><div class="muted" style="margin-bottom:10px">${t('pmHelp')}</div><div class="col"><textarea id="pmT" rows="3" maxlength="140" placeholder="${t('pmPh')}"></textarea>
       <button class="btn ghost" id="pmR">${I('mic', 20)} ${t('recVoice')}</button><button class="btn" id="pmS">${t('pmGo')}</button></div>`, (s, close) => {
-      if (window.Notes) Notes.recorder(s.querySelector('#pmR'), (b, ext) => (voice = { b, ext }));
+      const mic = Notes.recorder(s.querySelector('#pmR'), (b, ext) => (voice = { b, ext }), close);
       s.querySelector('#pmS').onclick = async () => {
+        if (!U.partner) return U.toast(t('noPartner'), 3000);
+        await mic.stop();
         const text = s.querySelector('#pmT').value.trim(); if (!text && !voice) return;
         s.querySelector('#pmS').disabled = true;
-        let path = null; try { if (voice) path = await U.upload(voice.b, 'koko-msg', voice.ext); } catch (e) { U.toast(t('error')); s.querySelector('#pmS').disabled = false; return; }
-        const m = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), from: U.uid, text, path, at: Date.now() };
-        const key = 'kokoMsg:' + (U.partner ? U.partner.id : 'x');
-        const { data } = await U.sb.from('settings').select('*').eq('key', key).maybeSingle();
-        let list = []; try { list = data ? JSON.parse(data.value || '[]') : []; } catch (e) {}
-        list.push(m); await U.setSetting(key, JSON.stringify(list.slice(-10)));
-        U.send('koko:msg', m); close();
-        const c = this.ctx; if (c) { c.fx('💌', 6); await c.goTo('sill', true); c.bird.classList.add('pm-away'); setTimeout(() => { c.bird.classList.remove('pm-away'); c.place && c.place('perch'); }, 2200); c.did('msg', { joy: 6, xp: 4, coins: 2 }); }
+        const m = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), from: U.uid, text, path: null, at: Date.now() };
+        try {
+          if (voice) m.path = voice.path = voice.path || (await U.upload(voice.b, 'koko-msg', voice.ext));
+          const key = 'kokoMsg:' + U.partner.id, list = await U.getJson(key, []);
+          list.push(m); const { error } = await U.setSetting(key, JSON.stringify(list.slice(-10))); if (error) throw error;
+        } catch (e) { U.toast(t('saveFailed'), 3500); s.querySelector('#pmS').disabled = false; return; }
+        U.send('koko:msg', m); if (!U.online) U.push('koko'); close();
+        const c = this.ctx; if (c) { c.fx('💌', 6); await c.goTo('sill', true); c.bird.classList.add('pm-away'); setTimeout(() => { c.bird.classList.remove('pm-away'); c.place && c.place('perch'); }, 2200); c.did('msg', { joy: 6, xp: 4, coins: 2 }, null, { must: true }); }
         U.toast(t('pmSent'), 2600);
       };
     });
@@ -145,12 +146,12 @@ const ParrotMore = (window.ParrotMore = {
     const ok = n.hunger >= 40 && n.joy >= 40;
     const got = (st.cards || []).filter((x) => this.card(x) && this.card(x).k === to).length;
     U.sheet(`<h3>✈️ ${t(to === 'dz' ? 'pmTripDz' : 'pmTripEg')}</h3><div class="muted" style="line-height:1.6;margin-bottom:12px">${t('pmTripHelp')}</div>
-      <div class="pm-trip-sum"><span>${to === 'dz' ? '🇩🇿' : '🇪🇬'}</span><div><b>${got} / 8</b><div class="muted">${t('pmCardsFrom')}</div></div></div>
+      <div class="pm-trip-sum"><span>${to === 'dz' ? '🇩🇿' : '🇪🇬'}</span><div><b>${frac(got, 8)}</b><div class="muted">${t('pmCardsFrom')}</div></div></div>
       ${ok ? '' : `<div class="pm-warn">${t('pmTripNeed')}</div>`}<button class="btn" id="pmGo" ${ok ? '' : 'disabled'}>${t('pmTripGo')}</button>`, (s, close) => {
       s.querySelector('#pmGo').onclick = async () => {
         close();
         c.fx('✈️', 4); await c.goTo('sill', true);
-        await c.did('trip', { hunger: -15, joy: -5, xp: 8 }, null, { mutate: (x) => { x.trip = { to, until: Date.now() + 60 * 60000, by: U.uid }; } });
+        await c.did('trip', { hunger: -15, joy: -5, xp: 8 }, null, { must: true, mutate: (x) => { if (x.trip && Date.now() < x.trip.until) return false; x.trip = { to, until: Date.now() + 60 * 60000, by: U.uid }; } });
         this.sync();
       };
     });
@@ -158,19 +159,26 @@ const ParrotMore = (window.ParrotMore = {
   async backFromTrip() {
     const c = this.ctx; if (!c) return; const tr = c.st.trip;
     if (!tr || Date.now() < tr.until) return;
-    const pool = this.CARDS[tr.to], have = c.st.cards || [];
-    const fresh = pool.filter((x) => !have.includes(x[0])), pick = (fresh.length ? fresh : pool)[Math.floor(Math.random() * (fresh.length || pool.length))];
-    const isNew = !have.includes(pick[0]);
-    await c.did('back', { joy: 15, xp: 10, coins: isNew ? 25 : 10 }, null, { mutate: (x) => { x.trip = null; x.cards = x.cards || []; if (!x.cards.includes(pick[0])) x.cards.push(pick[0]); } });
-    this.sync(); c.place && c.place('perch'); c.fx('🎁', 6); c.pose('dance', 1800);
-    this.showCard(pick[0], isNew);
+    // whoever is there first opens the postcard; it shows only once it is really in the album
+    let id = '', isNew = false;
+    const r = await c.did('back', { joy: 15, xp: 10 }, null, { must: true, mutate: (x, d) => {
+      if (!x.trip || Date.now() < x.trip.until) return false;
+      const pool = this.CARDS[x.trip.to], have = (x.cards = x.cards || []), fresh = pool.filter((y) => !have.includes(y[0])), from = fresh.length ? fresh : pool;
+      id = from[Math.floor(Math.random() * from.length)][0]; isNew = !have.includes(id); if (isNew) have.push(id);
+      x.trip = null; d.coins = isNew ? 25 : 10;
+    } });
+    if (this.ctx !== c) return; this.sync();
+    if (!r || r.off) return;
+    c.place && c.place('perch'); if (r.lost) return;
+    c.fx('🎁', 6); c.pose('dance', 1800);
+    this.showCard(id, isNew);
   },
   postcard(id, big) { const cd = this.card(id); if (!cd) return ''; return `<div class="pm-pc ${cd.k} ${big ? 'big' : ''}"><span class="pm-pc-e">${cd.e}</span><b>${h(cd.name)}</b><span class="pm-pc-f">${cd.k === 'dz' ? '🇩🇿' : '🇪🇬'}</span></div>`; },
   showCard(id, isNew) { U.sheet(`<div style="text-align:center"><div class="muted" style="margin-bottom:10px">${t('pmBrought')}</div>${this.postcard(id, true)}<div style="margin-top:12px;font-weight:700">${isNew ? t('pmNewCard') : t('pmDupCard')}</div></div>`); },
 
   // ---------- photo album ----------
   async snap() {
-    const c = this.ctx; if (!c) return;
+    const c = this.ctx; if (!c || c.away()) return;
     try {
       const rr = c.room.getBoundingClientRect(), br = c.bird.getBoundingClientRect(), k = 360 / rr.width;
       const bx = (br.left - rr.left) * k, by = (br.top - rr.top) * k, bw = br.width * k, sc = bw / 120;
@@ -183,20 +191,19 @@ const ParrotMore = (window.ParrotMore = {
       const cv = document.createElement('canvas'); cv.width = 780; cv.height = 1000; const x = cv.getContext('2d');
       x.fillStyle = '#fffdf8'; x.fillRect(0, 0, 780, 1000); x.drawImage(im, 30, 30, 720, 840);
       x.fillStyle = '#3a3a3a'; x.font = '600 34px -apple-system, "SF Arabic", sans-serif'; x.textAlign = 'center';
-      x.fillText(`${c.st.name} · ${new Date().toLocaleDateString(this.ar() ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`, 390, 935);
+      x.fillText(`${c.st.name} · ${new Date().toLocaleDateString(U.loc(), { day: 'numeric', month: 'long', year: 'numeric' })}`, 390, 935);
       c.fx('📸', 3); document.body.classList.add('pm-flash'); setTimeout(() => document.body.classList.remove('pm-flash'), 350);
       const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.88));
       const path = await U.upload(blob, 'koko', 'jpg');
-      const { data } = await U.sb.from('settings').select('*').eq('key', 'kokoAlbum').maybeSingle();
-      let list = []; try { list = data ? JSON.parse(data.value || '[]') : []; } catch (e) {}
-      list.unshift({ p: path, by: U.uid, at: Date.now() }); await U.setSetting('kokoAlbum', JSON.stringify(list.slice(0, 80)));
+      const list = await U.getJson('kokoAlbum', []);
+      list.unshift({ p: path, by: U.uid, at: Date.now() }); const { error } = await U.setSetting('kokoAlbum', JSON.stringify(list.slice(0, 80))); if (error) throw error;
+      const old = list.slice(80).map((x) => x.p); if (old.length) U.sb.storage.from('media').remove(old);
       U.toast(t('pmSaved'), 2200);
     } catch (e) { U.toast(t('error')); }
   },
   async album(tab = 'photos') {
     const c = this.ctx;
-    const { data } = await U.sb.from('settings').select('*').eq('key', 'kokoAlbum').maybeSingle();
-    let list = []; try { list = data ? JSON.parse(data.value || '[]') : []; } catch (e) {}
+    let list = []; try { list = await U.getJson('kokoAlbum', []); } catch (e) { return U.toast(t('offline')); }
     const cards = (c ? c.st.cards : Parrot.st && Parrot.st.cards) || [];
     const all = [...this.CARDS.eg, ...this.CARDS.dz];
     U.sheet(`<h3>🗂️ ${t('pmAlbum')}</h3><div class="seg-row"><button class="seg ${tab === 'photos' ? 'on' : ''}" data-tab="photos">📸 ${t('pmPhotos')} (${list.length})</button><button class="seg ${tab === 'cards' ? 'on' : ''}" data-tab="cards">✉️ ${t('pmCards')} (${cards.length}/16)</button><button class="seg ${tab === 'fea' ? 'on' : ''}" data-tab="fea">🪶 ${this.feaCount(c ? c.st : Parrot.st)}/${this.FEA.length}</button></div>
@@ -208,8 +215,16 @@ const ParrotMore = (window.ParrotMore = {
       s.querySelectorAll('.pm-ph').forEach((b) => (b.onclick = async () => {
         const x = list[+b.dataset.i], u = await U.mediaUrl(x.p);
         U.sheet(`<img src="${u}" style="width:100%;border-radius:12px" alt=""><div class="muted" style="margin:8px 0">${U.fmtDate(x.at)}</div><button class="btn" id="pmMem">${t('saveMemory')}</button>${x.by === U.uid ? `<button class="btn ghost" id="pmDel" style="margin-top:8px;color:var(--bad)">${t('delete')}</button>` : ''}`, (s2, close2) => {
-          s2.querySelector('#pmMem').onclick = async () => { await U.sb.from('memories').insert({ title: `${(c && c.st.name) || 'كوكو'} 📸`, day: new Date(x.at).toISOString().slice(0, 10), photo: x.p }); U.toast(t('savedMemory')); close2(); };
-          const d = s2.querySelector('#pmDel'); if (d) d.onclick = async () => { if (!confirm(t('confirmDelete'))) return; list.splice(+b.dataset.i, 1); await U.setSetting('kokoAlbum', JSON.stringify(list)); U.sb.storage.from('media').remove([x.p]); close2(); };
+          s2.querySelector('#pmMem').onclick = async (e) => {
+            const b2 = e.currentTarget; b2.disabled = true;
+            try { const { error } = await U.sb.from('memories').insert({ title: `${(c && c.st.name) || 'كوكو'} 📸`, day: U.day(new Date(x.at)), photo: await U.copyMedia(x.p, 'memories') }); if (error) throw error; U.toast(t('savedMemory')); close2(); }
+            catch (err) { b2.disabled = false; U.toast(t('error')); }
+          };
+          const d = s2.querySelector('#pmDel'); if (d) d.onclick = async () => {
+            if (!(await U.askDel())) return;
+            try { const now = (await U.getJson('kokoAlbum', [])).filter((y) => y.p !== x.p); const { error } = await U.setSetting('kokoAlbum', JSON.stringify(now)); if (error) throw error; } catch (err) { return U.toast(t('offline')); }
+            U.sb.storage.from('media').remove([x.p]); close2(); close(); this.album();
+          };
         });
       }));
     });
@@ -225,7 +240,7 @@ const ParrotMore = (window.ParrotMore = {
   },
   finish(g, game, score, coins, done) {
     const best = (Parrot.st.best || {})[game] || {}, mine = best[U.uid] || 0, theirs = best[U.partner ? U.partner.id : 'x'] || 0;
-    g.body.innerHTML = `<div class="pg-card"><div class="pg-big">${score}</div><div>${score > mine ? '🏆 ' + t('pgNewBest') : `${t('pgBest')}: ${mine}`}</div><div class="muted">${h(U.partnerName())}: ${theirs}</div><div class="pg-coins">+${coins} 🪙</div><button class="btn" id="pgA">${t('pgAgain')}</button><button class="btn ghost" id="pgB">${t('done')}</button></div>`;
+    g.body.innerHTML = `<div class="pg-card"><div class="pg-big">${score}</div><div>${score > mine ? '🏆 ' + t('pgNewBest') : `${t('pgBest')}: ${mine}`}</div><div class="muted">${h(U.partnerName())}: ${theirs}</div><div class="pg-coins">${plus(coins, ' 🪙')}</div><button class="btn" id="pgA">${t('pgAgain')}</button><button class="btn ghost" id="pgB">${t('done')}</button></div>`;
     done(score, coins, score > mine);
     g.body.querySelector('#pgA').onclick = () => { g.el.remove(); this.startGame(game, done); };
     g.body.querySelector('#pgB').onclick = () => g.el.remove();
@@ -290,12 +305,14 @@ const ParrotMore = (window.ParrotMore = {
 
   // ---------- every action counts for this week's contest between you two ----------
   PTS: { feed: 3, treat: 3, play: 3, clean: 3, talk: 1, pet: 1, game: 4, teach: 5, learned: 10, gift: 2, msg: 4, trip: 5, back: 3, found: 4, dance: 1, chat: 1, adv: 6 },
-  weekId(d = new Date()) { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 1) % 7)); return `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`; },
-  weekLeft() { const x = new Date(); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 1) % 7) + 7); return Math.max(1, Math.ceil((x - Date.now()) / 864e5)); },
+  // the week starts on Saturday, at the same moment on both phones
+  weekStart(at = Date.now()) { const x = Parrot.cairo(at); x.setUTCHours(0, 0, 0, 0); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 1) % 7)); return x; },
+  weekId(at) { return Parrot.ymd(this.weekStart(at)); },
+  weekLeft() { return Math.max(1, Math.ceil((+this.weekStart() + 7 * 864e5 - Parrot.cairo()) / 864e5)); },
   rollWeek(s) {
     const id = this.weekId();
     if (!s.week) s.week = { id, pts: {} };
-    if (s.week.id !== id) {
+    if (Parrot.later(id, s.week.id)) {
       const p = s.week.pts || {}, ids = Object.keys(p).sort((a, b) => (p[b] || 0) - (p[a] || 0));
       const win = ids.length && (p[ids[0]] || 0) > (p[ids[1]] || 0) ? ids[0] : null;
       s.week = { id, pts: {}, last: { id: s.week.id, pts: p, winner: win } };
@@ -316,19 +333,19 @@ const ParrotMore = (window.ParrotMore = {
     const bar = (name, n, mine) => `<div class="pm-wk-row ${mine ? 'me' : ''}"><div class="pm-wk-n"><b>${h(name)}</b><span>${n}</span></div><div class="pm-wk-bar"><i style="width:${(n / max) * 100}%"></i></div></div>`;
     const lead = me === pa ? t('pmWkTie') : me > pa ? t('pmWkYou') : `${h(U.partnerName())} ${t('pmWkThem')}`;
     const last = st.week && st.week.last;
-    const lastLine = last ? `<div class="pm-wk-last">${last.winner ? `👑 ${t('pmWkLast')}: <b>${h(last.winner === U.uid ? (U.me && U.me.name) || t('you') : U.partnerName())}</b>` : t('pmWkLastTie')}</div>` : '';
+    const lastLine = last ? `<div class="pm-wk-last">${last.winner ? `👑 ${tDid('champLast', last.winner)}: <b>${h(last.winner === U.uid ? (U.me && U.me.name) || t('you') : U.partnerName())}</b>` : t('pmWkLastTie')}</div>` : '';
     const how = [['🌰', 'feed', 3], ['🧽', 'clean', 3], ['🎮', 'game', 4], ['📨', 'msg', 4], ['🎤', 'teach', 5], ['✈️', 'trip', 5], ['🪶', 'found', 4], ['🎓', 'learned', 10]];
-    U.sheet(`<h3>🏆 ${t('pmWkTitle')}</h3><div class="muted" style="margin-bottom:12px">${t('pmWkHelp')} · ${t('pmWkLeft')} ${this.weekLeft()} ${t('pmDays')}</div>
+    U.sheet(`<h3>🏆 ${t('pmWkTitle')}</h3><div class="muted" style="margin-bottom:12px">${t('pmWkHelp')} · ${t('pmWkLeft').replace('{d}', nTxt(this.weekLeft(), 'day'))}</div>
       ${bar((U.me && U.me.name) || t('you'), me, true)}${bar(U.partnerName(), pa, false)}
       <div class="pm-wk-lead">${lead}</div>${lastLine}
-      <div class="pm-wk-how">${how.map(([e, k, n]) => `<span>${e} ${t('prDid_' + k)} <b>+${n}</b></span>`).join('')}</div>`);
+      <div class="pm-wk-how">${how.map(([e, k, n]) => `<span>${e} ${t('wkH_' + k)} <b>${plus(n)}</b></span>`).join('')}</div>`);
   },
   weekCheck() {
     const c = this.ctx; if (!c) return; const last = c.st.week && c.st.week.last; if (!last || !last.winner) return;
     const k = 'us_koko_wk_seen'; let seen = ''; try { seen = localStorage.getItem(k) || ''; } catch (e) {}
     if (seen === last.id) return; try { localStorage.setItem(k, last.id); } catch (e) {}
     const mine = last.winner === U.uid, name = mine ? (U.me && U.me.name) || t('you') : U.partnerName();
-    setTimeout(() => { if (!this.ctx) return; c.pose('dance', 2500); c.fx('👑', 6); c.bubble(`👑 ${name} ${t('pmWkChamp')}`, 3500); }, 1500);
+    setTimeout(() => { if (!this.ctx) return; c.pose('dance', 2500); c.fx('👑', 6); c.bubble(`👑 ${name} ${tDid('champ', last.winner)}`, 3500); }, 1500);
   },
 
   // ---------- growing up ----------
@@ -359,24 +376,29 @@ const ParrotMore = (window.ParrotMore = {
     const c = this.ctx; if (!c || Parrot.asleep()) return false;
     const tr = c.st.tre; if (tr && !tr.by && Date.now() < tr.until) return false;
     if (tr && Date.now() < (tr.next || 0)) return false;
-    await Parrot.load(); const s = Parrot.st, t2 = s.tre;
-    if (t2 && ((!t2.by && Date.now() < t2.until) || Date.now() < (t2.next || 0))) { c.st = s; this.syncExtras(); return false; }
-    const rare = Math.random() < 0.06, pool = this.FEA.filter((f) => f[0] !== 'rainbow'), have = s.feathers || {};
-    const fresh = pool.filter((f) => !have[f[0]]), pick = rare ? 'rainbow' : ((fresh.length && Math.random() < 0.7 ? fresh : pool)[Math.floor(Math.random() * (fresh.length && Math.random() < 0.7 ? fresh.length : pool.length))] || pool[0])[0];
-    s.tre = { id: Date.now().toString(36), f: pick, x: 12 + Math.random() * 74, y: 58 + Math.random() * 28, until: Date.now() + 2 * 3600e3, next: Date.now() + (2 + Math.random() * 2) * 3600e3 };
-    await Parrot.save(null); c.st = s; this.syncExtras();
+    const s = await Parrot.edit((x) => {
+      const t2 = x.tre; if (t2 && ((!t2.by && Date.now() < t2.until) || Date.now() < (t2.next || 0))) return false;
+      const pool = this.FEA.filter((f) => f[0] !== 'rainbow'), fresh = pool.filter((f) => !(x.feathers || {})[f[0]]), from = fresh.length && Math.random() < 0.7 ? fresh : pool;
+      x.tre = { id: Date.now().toString(36), f: Math.random() < 0.06 ? 'rainbow' : from[Math.floor(Math.random() * from.length)][0], x: 12 + Math.random() * 74, y: 58 + Math.random() * 28, until: Date.now() + 2 * 3600e3, next: Date.now() + (2 + Math.random() * 2) * 3600e3 };
+    });
+    if (this.ctx !== c) return false; c.st = Parrot.st; this.syncExtras(); if (!s) return false;
     c.bubble(t('pmFeaSpot'), 2400); c.pose('tilt', 1500);
     return true;
   },
   async grab(id) {
     const c = this.ctx; if (!c) return;
-    await Parrot.load(); const tr = Parrot.st.tre;
-    if (!tr || tr.id !== id || tr.by) { c.st = Parrot.st; this.syncExtras(); U.toast(`${U.partnerName()} ${t('pmFeaLate')}`, 2400); return; }
-    const f = this.fea(tr.f), isNew = !(Parrot.st.feathers || {})[tr.f], coins = tr.f === 'rainbow' ? 60 : isNew ? 15 : 6;
-    await c.did('found', { joy: 4, xp: 6, coins }, null, { mutate: (x) => { x.tre.by = U.uid; x.feathers = x.feathers || {}; x.feathers[tr.f] = (x.feathers[tr.f] || 0) + 1; } });
-    this.syncExtras(); U.send('koko:found', { by: U.uid, f: tr.f });
+    let k = '', isNew = false, coins = 0;
+    const r = await c.did('found', { joy: 4, xp: 6 }, null, { must: true, mutate: (x, d) => {
+      const tr = x.tre; if (!tr || tr.id !== id || tr.by) return false; // the other one got it first
+      x.feathers = x.feathers || {}; k = tr.f; isNew = !x.feathers[k]; coins = d.coins = k === 'rainbow' ? 60 : isNew ? 15 : 6;
+      tr.by = U.uid; x.feathers[k] = (x.feathers[k] || 0) + 1;
+    } });
+    if (this.ctx !== c) return;
+    if (!r || r.off) { const e = c.room.querySelector('.pm-fdrop'); if (e) e.disabled = false; return; }
+    this.syncExtras(); if (r.lost) return U.toast(`${U.partnerName()} ${t('pmFeaLate')}`, 2400);
+    U.send('koko:found', { by: U.uid, f: k }); const f = this.fea(k);
     c.fx('🪶', 5); c.pose('bob', 1200);
-    U.sheet(`<div style="text-align:center"><div class="pm-fbig">${this.feaSvg(tr.f)}</div><h3>${t('pmFeaGot')} ${h(f.name)}</h3><div class="muted">${isNew ? t('pmFeaNew') : t('pmFeaDup')} · +${coins} 🪙</div><div style="margin-top:8px">${this.feaCount(Parrot.st)} / ${this.FEA.length}</div></div>`);
+    U.sheet(`<div style="text-align:center"><div class="pm-fbig">${this.feaSvg(k)}</div><h3>${t('pmFeaGot')} ${h(f.name)}</h3><div class="muted">${isNew ? t('pmFeaNew') : t('pmFeaDup')} · ${plus(coins, ' 🪙')}</div><div style="margin-top:8px">${frac(this.feaCount(Parrot.st), this.FEA.length)}</div></div>`);
   },
   syncExtras() {
     const c = this.ctx; if (!c) return;
@@ -400,9 +422,9 @@ const ParrotMore = (window.ParrotMore = {
   dream() {
     const c = this.ctx; if (!c || !Parrot.asleep()) return;
     if (Date.now() - (this._dr || 0) < 3500) return; this._dr = Date.now();
-    const me = (U.me && U.me.name) || '', pa = U.partnerName();
+    const me = (U.me && U.me.name) || '', pa = U.partnerName(), mf = U.me && U.me.gender === 'f', pf = U.partner && U.partner.gender === 'f';
     const D = this.ar()
-      ? [`بحلم إني طاير من مصر للجزائر في ساعة 🌙`, `حلمت إن ${pa} جابلي شوال لب 🌻`, `بحلم إن الأوضة كلها عنب 🍇`, `حلمت إني بقيت أطير أعلى من الطيارة ✈️`, `بحلم إنكم الاتنين قاعدين جنبي في نفس الأوضة 🫶`, `حلمت إني اتعلمت أقول أسامي كل الناس 🗣️`, `بحلم بالبحر في إسكندرية 🌊`, `حلمت إن ${me} بيغنيلي وأنا بنام 🎶`, `بحلم إني لقيت ريشة قوس قزح 🌈`, `حلمت إني كسبت لودو 🎲`, `بحلم بالكسكسي 🥘… لا استنى، بالكشري 🍲`, `zzz… ${pa}… ${me}… zzz`]
+      ? [`بحلم إني طاير من مصر للجزائر في ساعة 🌙`, `حلمت إن ${pa} ${pf ? 'جابتلي' : 'جابلي'} شوال لب 🌻`, `بحلم إن الأوضة كلها عنب 🍇`, `حلمت إني بقيت أطير أعلى من الطيارة ✈️`, `بحلم إنكم الاتنين قاعدين جنبي في نفس الأوضة 🫶`, `حلمت إني اتعلمت أقول أسامي كل الناس 🗣️`, `بحلم بالبحر في إسكندرية 🌊`, `حلمت إن ${me} ${mf ? 'بتغنيلي' : 'بيغنيلي'} وأنا بنام 🎶`, `بحلم إني لقيت ريشة قوس قزح 🌈`, `حلمت إني كسبت لودو 🎲`, `بحلم بالكسكسي 🥘… لا استنى، بالكشري 🍲`, `zzz… ${pa}… ${me}… zzz`]
       : [`Dreaming I flew Egypt to Algeria in an hour 🌙`, `${pa} brought me a sack of seeds 🌻`, `The whole room is grapes 🍇`, `I flew higher than a plane ✈️`, `You two were sitting next to me 🫶`, `I found a rainbow feather 🌈`, `I won at Ludo 🎲`, `zzz… ${pa}… ${me}… zzz`];
     c.bubble('💭 ' + D[Math.floor(Math.random() * D.length)], 3800);
   },

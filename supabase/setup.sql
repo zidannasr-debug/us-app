@@ -214,3 +214,62 @@ create policy p_tc_read on thought_comments for select to authenticated using (t
 create policy p_tc_add on thought_comments for insert to authenticated with check (author = auth.uid());
 create policy p_tc_del on thought_comments for delete to authenticated using (author = auth.uid());
 alter publication supabase_realtime add table vents, thoughts, thought_comments;
+
+-- ============================================================
+--  PART 2 — only the two of you
+--  (running it twice does no harm)
+-- ============================================================
+begin;
+
+-- these three are made after the general grant in part 1, so they need their own (without it the app gets "permission denied")
+grant select, insert, update, delete on vents, thoughts, thought_comments to authenticated;
+
+-- "us" means an account with a profile, and there can only ever be two profiles:
+-- a third account opens nothing, even if someone finds a way to sign up
+create or replace function is_us() returns boolean language sql security definer stable set search_path = public as $$
+  select exists (select 1 from profiles where id = auth.uid());
+$$;
+revoke all on function is_us() from public;
+grant execute on function is_us() to authenticated;
+
+create or replace function two_only() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if (select count(*) from profiles where id <> new.id) >= 2 then raise exception 'this app is for two people'; end if;
+  return new;
+end $$;
+drop trigger if exists t_two_only on profiles;
+create trigger t_two_only before insert on profiles for each row execute function two_only();
+
+alter policy p_profiles_read on profiles using ((select is_us()) or id = auth.uid());
+alter policy p_msg_read on messages using ((select is_us()));
+alter policy p_msg_send on messages with check (sender = auth.uid() and (select is_us()));
+alter policy p_msg_update on messages using ((select is_us())) with check ((select is_us()));
+alter policy p_calls_all on calls using ((select is_us())) with check ((select is_us()));
+alter policy p_mem_all on memories using ((select is_us())) with check ((select is_us()));
+alter policy p_set_all on settings using ((select is_us())) with check ((select is_us()));
+alter policy p_daily_read on daily_answers using ((select is_us()) and (author = auth.uid() or i_answered(day)));
+alter policy p_daily_add on daily_answers with check (author = auth.uid() and (select is_us()));
+alter policy p_quiz_all on quiz using ((select is_us())) with check ((select is_us()));
+alter policy p_letters_all on letters using ((select is_us())) with check ((select is_us()));
+alter policy p_dreams_all on dreams using ((select is_us())) with check ((select is_us()));
+alter policy p_moon_all on moon_looks using ((select is_us())) with check ((select is_us()));
+alter policy p_scores_all on scores using ((select is_us())) with check ((select is_us()));
+alter policy p_push_own on push_subs using (owner = auth.uid() and (select is_us())) with check (owner = auth.uid() and (select is_us()));
+alter policy p_vent_read on vents using ((select is_us()));
+alter policy p_vent_add on vents with check (author = auth.uid() and (select is_us()));
+alter policy p_vent_heard on vents using (author <> auth.uid() and (select is_us())) with check (author <> auth.uid() and (select is_us()));
+alter policy p_th_read on thoughts using ((select is_us()));
+alter policy p_th_add on thoughts with check (author = auth.uid() and (select is_us()));
+alter policy p_tc_read on thought_comments using ((select is_us()));
+alter policy p_tc_add on thought_comments with check (author = auth.uid() and (select is_us()));
+alter policy p_media_read on storage.objects using (bucket_id = 'media' and (select public.is_us()));
+alter policy p_media_add on storage.objects with check (bucket_id = 'media' and (select public.is_us()));
+alter policy p_media_del on storage.objects using (bucket_id = 'media' and (select public.is_us()));
+
+-- the live channel (who is online, typing, calls, Koko's messages) is private: no one else can listen, ring or answer
+drop policy if exists p_live_read on realtime.messages;
+drop policy if exists p_live_send on realtime.messages;
+create policy p_live_read on realtime.messages for select to authenticated using ((select public.is_us()));
+create policy p_live_send on realtime.messages for insert to authenticated with check ((select public.is_us()));
+
+commit;

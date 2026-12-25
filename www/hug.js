@@ -25,7 +25,7 @@ const Hug = (window.Hug = {
       $('#hbt', el).classList.add('hidden'); el.classList.remove('warm'); el.classList.add('cold');
       $('.hug-cap', el).innerHTML = `<div class="hug-name">💔</div><div>${tMe('hugRefused')}</div>`;
       if (msg && msg.id) U.sb.from('messages').update({ reactions: { ...(msg.reactions || {}), [U.uid]: '💔' } }).eq('id', msg.id).then(() => {});
-      U.sb.from('messages').insert({ kind: 'upset', body: tMe('stillUpset'), reply_to: msg && msg.id ? msg.id : null }).then(() => U.push('upset'));
+      Chat.insert('upset', tMe('stillUpset'), msg && msg.id ? msg.id : null);
       setTimeout(close, 2600);
     };
     r.setPixelRatio(Math.min(2, devicePixelRatio));

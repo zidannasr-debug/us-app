@@ -8,9 +8,31 @@ const DRAW_SIZES = [3, 7, 14];
 const ROUND_SECS = 90;
 
 const Draw = (window.Draw = {
-  strokes: [], round: null,
-  load() { try { const s = JSON.parse(localStorage.getItem('us_draw') || 'null'); if (s) { this.strokes = s.strokes || []; this.round = s.round || null; } } catch (e) {} },
-  save() { clearTimeout(this._st); this._st = setTimeout(() => { try { localStorage.setItem('us_draw', JSON.stringify({ strokes: this.strokes.slice(-400), round: this.round })); } catch (e) {} }, 400); },
+  strokes: [], round: null, epoch: 0, gone: [], // epoch: when the board was last wiped. gone: lines taken back with "undo"
+  load() { try { const s = JSON.parse(localStorage.getItem('us_draw') || 'null'); if (s) { this.strokes = s.strokes || []; this.round = s.round || null; this.epoch = s.epoch || 0; this.gone = s.gone || []; } } catch (e) {} },
+  save() { clearTimeout(this._st); this._st = setTimeout(() => { try { localStorage.setItem('us_draw', JSON.stringify({ strokes: this.strokes.slice(-400), round: this.round, epoch: this.epoch, gone: this.gone.slice(-200) })); } catch (e) {} }, 400); },
+  wipe() { this.epoch = Math.max(Date.now(), this.epoch + 1); this.strokes = []; this.gone = []; this.save(); this.redraw && this.redraw(); U.send('draw:clear', { epoch: this.epoch }); },
+  // the round's clock travels as "seconds passed", so it's right even if the two phones' clocks differ
+  out(r) { return r && Object.assign({}, r, { el: Date.now() - r.at }); },
+  take(r) { if (!r || (this.round && r.v < this.round.v)) return; if (r.el != null) r.at = Date.now() - r.el; this.round = r; },
+  // send my whole picture, in parts so a big one isn't refused
+  sendAll() {
+    const base = { epoch: this.epoch, gone: this.gone, n: this.strokes.length, round: this.out(this.round) }; let part = [], size = 0;
+    const go = (last) => { U.send('draw:all', Object.assign({ strokes: part, last }, base)); part = []; size = 0; };
+    this.strokes.forEach((s) => { part.push(s); size += s.pts.length * 16 + 60; if (size > 9e4) go(false); }); go(true);
+  },
+  // put their picture together with mine: lines drawn while one of you was away stay, wiped ones don't come back
+  merge(p) {
+    const e = p.epoch || 0, theirs = p.strokes || [];
+    const back = () => { if (p.last === false || Date.now() - (this._back || 0) < 3000) return; this._back = Date.now(); this.sendAll(); };
+    if (e < this.epoch) return back(); // their picture is from before the board was wiped here
+    if (e > this.epoch) { this.epoch = e; this.strokes = []; this.gone = []; }
+    this.gone = [...new Set(this.gone.concat(p.gone || []))];
+    const by = new Map(this.strokes.map((s) => [s.id, s]));
+    theirs.forEach((s) => { const m = by.get(s.id); if (!m) by.set(s.id, s); else if (!m.mine && s.pts.length > m.pts.length) m.pts = s.pts; });
+    this.strokes = [...by.values()].filter((s) => !this.gone.includes(s.id)).sort((a, b) => (a.id.slice(4) < b.id.slice(4) ? -1 : 1));
+    if (this.strokes.length !== (p.n == null ? theirs.length : p.n)) back(); // they miss something: let them have it too
+  },
   norm(s) { return String(s || '').trim().toLowerCase().replace(/[إأآا]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىي]/g, 'ي').replace(/[ًٌٍَُِّْـ]/g, '').replace(/\s+/g, ' '); },
   wordOf(r) { return r ? (DRAW_WORDS[LANG] || DRAW_WORDS.ar)[r.w] : ''; },
   isRight(r, guess) { const g = this.norm(guess); return !!r && [DRAW_WORDS.ar[r.w], DRAW_WORDS.en[r.w]].some((w) => this.norm(w) === g); },
@@ -19,11 +41,11 @@ const Draw = (window.Draw = {
   init() {
     this.load();
     U.on('draw:pt', (p) => this.addPts(p));
-    U.on('draw:undo', (p) => { this.strokes = this.strokes.filter((s) => s.id !== p.id); this.save(); this.redraw && this.redraw(); });
-    U.on('draw:clear', () => { this.strokes = []; this.save(); this.redraw && this.redraw(); });
-    U.on('draw:hello', () => U.send('draw:all', { strokes: this.strokes, round: this.round }));
-    U.on('draw:all', (p) => { if ((p.strokes || []).length >= this.strokes.length) this.strokes = p.strokes || []; if (p.round && (!this.round || p.round.v > this.round.v)) this.round = p.round; this.save(); this.redraw && this.redraw(); this.panel && this.panel(); });
-    U.on('draw:round', (p) => { if (!this.round || p.v >= this.round.v) { this.round = p; this.save(); this.panel && this.panel(); } });
+    U.on('draw:undo', (p) => { this.strokes = this.strokes.filter((s) => s.id !== p.id); this.gone.push(p.id); this.save(); this.redraw && this.redraw(); });
+    U.on('draw:clear', (p) => { if ((p.epoch || 0) < this.epoch) return; this.epoch = p.epoch || 0; this.strokes = []; this.gone = []; this.save(); this.redraw && this.redraw(); });
+    U.on('draw:hello', () => this.sendAll());
+    U.on('draw:all', (p) => { const v = this.round && this.round.v; this.merge(p); this.take(p.round); this.save(); this.redraw && this.redraw(); if (this.panel && (this.round && this.round.v) !== v) this.panel(); });
+    U.on('draw:round', (p) => { this.take(p); this.save(); this.panel && this.panel(); });
   },
   addPts(p) {
     let s = this.strokes.find((x) => x.id === p.id);
@@ -36,7 +58,7 @@ const Draw = (window.Draw = {
 });
 
 U.screens.draw = (v) => {
-  v.className = 'screen noscroll';
+  v.className = 'screen noscroll draw-screen';
   let color = DRAW_COLORS[0], size = 1, eraser = false, mode = Draw.round && !Draw.round.done ? 'guess' : 'free';
   v.innerHTML = `${U.title(t('drawTogether'), 'games')}
     <div class="seg" id="dm"><button data-m="free">${t('freeDraw')}</button><button data-m="guess">${t('guessMode')}</button></div>
@@ -46,11 +68,11 @@ U.screens.draw = (v) => {
       <div class="draw-colors">${DRAW_COLORS.map((c) => `<button data-c="${c}" style="background:${c}"></button>`).join('')}</div>
       <div class="draw-row">
         ${DRAW_SIZES.map((s, i) => `<button class="tool" data-s="${i}"><i style="width:${s + 4}px;height:${s + 4}px"></i></button>`).join('')}
-        <button class="tool" id="er" title="${t('eraser')}">${I('eraser', 22)}</button>
-        <button class="tool" id="un" title="${t('undo')}">${I('undo', 22)}</button>
-        <button class="tool" id="cl" title="${t('clearAll')}">${I('trash', 22)}</button>
-        <button class="tool" id="sv" title="${t('saveMemory')}">${I('photo', 22)}</button>
-        <button class="tool" id="iv" title="${t('invite')}">${I('bell', 22)}</button>
+        <button class="tool" id="er" title="${t('eraser')}" aria-label="${t('eraser')}">${I('eraser', 22)}</button>
+        <button class="tool" id="un" title="${t('undo')}" aria-label="${t('undo')}">${I('undo', 22)}</button>
+        <button class="tool" id="cl" title="${t('clearAll')}" aria-label="${t('clearAll')}">${I('trash', 22)}</button>
+        <button class="tool" id="sv" title="${t('saveMemory')}" aria-label="${t('saveMemory')}">${I('photo', 22)}</button>
+        <button class="tool" id="iv" title="${t('invite')}" aria-label="${t('invite')}">${I('bell', 22)}</button>
       </div>
     </div>`;
   const cv = $('#dc'), ctx = cv.getContext('2d'), wrap = $('.draw-wrap', v);
@@ -107,17 +129,17 @@ U.screens.draw = (v) => {
   $('#er').onclick = () => { eraser = !eraser; tools(); };
   $('#un').onclick = () => {
     const mine = [...Draw.strokes].reverse().find((s) => s.id.startsWith(U.uid.slice(0, 4)));
-    if (!mine) return; Draw.strokes = Draw.strokes.filter((s) => s !== mine); Draw.save(); redraw(); U.send('draw:undo', { id: mine.id });
+    if (!mine) return; Draw.strokes = Draw.strokes.filter((s) => s !== mine); Draw.gone.push(mine.id); Draw.save(); redraw(); U.send('draw:undo', { id: mine.id });
   };
-  $('#cl').onclick = () => { if (!Draw.strokes.length || !confirm(t('clearAll') + '؟')) return; Draw.strokes = []; Draw.save(); redraw(); U.send('draw:clear'); };
+  $('#cl').onclick = async () => { if (!Draw.strokes.length || !(await U.ask(t('clearAll') + '؟', t('delete')))) return; Draw.wipe(); };
   $('#sv').onclick = async () => {
-    if (!Draw.strokes.length) return;
+    const btn = $('#sv'); if (!Draw.strokes.length || btn.disabled) return; btn.disabled = true;
     const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
     try {
       const photo = await U.upload(blob, 'memories', 'png');
-      await U.sb.from('memories').insert({ title: t('drawMemory'), day: new Date().toISOString().slice(0, 10), photo });
+      const { error } = await U.sb.from('memories').insert({ title: t('drawMemory'), day: U.day(), photo }); if (error) throw error;
       U.toast(t('savedMemory'));
-    } catch (e) { U.toast(t('error')); }
+    } catch (e) { U.toast(t('error')); } finally { btn.disabled = false; }
   };
   $('#iv').onclick = () => Games.invite('draw');
   $$('[data-m]', v).forEach((b) => (b.onclick = () => { mode = b.dataset.m; tools(); panel(); }));
@@ -127,11 +149,10 @@ U.screens.draw = (v) => {
   const startRound = () => {
     const n = DRAW_WORDS.ar.length; let w = Math.floor(Math.random() * n);
     if (Draw.round && w === Draw.round.w) w = (w + 1) % n;
-    Draw.round = { drawer: U.uid, w, v: Date.now(), at: Date.now(), done: false };
-    Draw.strokes = []; redraw(); U.send('draw:clear');
-    Draw.save(); U.send('draw:round', Draw.round); if (!U.online) U.push('game'); panel();
+    Draw.round = { drawer: U.uid, w, v: GameSync.ver(Draw.round), at: Date.now(), done: false };
+    Draw.wipe(); U.send('draw:round', Draw.out(Draw.round)); if (!U.online) U.push('game'); panel();
   };
-  const endRound = (how, by) => { const r = Draw.round; if (!r || r.done) return; r.done = how; r.by = by || null; r.v = Date.now(); Draw.save(); U.send('draw:round', r); panel(); };
+  const endRound = (how, by) => { const r = Draw.round; if (!r || r.done) return; r.done = how; r.by = by || null; r.v = GameSync.ver(r); Draw.save(); U.send('draw:round', Draw.out(r)); panel(); };
   const panel = () => {
     const gp = $('#gp'); if (!gp) return;
     clearInterval(tick);
@@ -151,7 +172,7 @@ U.screens.draw = (v) => {
       $('#gu').onclick = () => endRound('skipped');
     } else {
       const len = [...word.replace(/\s/g, '')].length;
-      gp.innerHTML = `<div class="card guess col"><div class="row"><div class="grow">${t('waitGuess')} · ${len} ${t('letters')}</div><span class="timer" id="tm">${left()}</span></div>
+      gp.innerHTML = `<div class="card guess col"><div class="row"><div class="grow">${t('waitGuess')} · ${nTxt(len, 'letter')}</div><span class="timer" id="tm">${left()}</span></div>
         <div class="row"><input id="gi" placeholder="${t('guessHere')}" autocomplete="off"><button class="btn small" id="gs">${t('send')}</button></div></div>`;
       const go = () => {
         const g = $('#gi').value.trim(); if (!g) return;
@@ -167,7 +188,9 @@ U.screens.draw = (v) => {
   const onTry = (p) => { if (mode === 'guess' && Draw.round && Draw.round.drawer === U.uid) U.toast(`${U.partnerName()}: ${p.g}`, 1800); };
   U.on('draw:try', onTry);
   addEventListener('resize', fit);
-  U.onLeave(() => { clearInterval(tick); removeEventListener('resize', fit); U.off('draw:try', onTry); Draw.redraw = Draw.seg = Draw.panel = null; });
+  // strokes made while this phone was asleep: ask for the whole picture again
+  const again = () => U.send('draw:hello'); U.on('resume', again); U.on('connected', again);
+  U.onLeave(() => { clearInterval(tick); removeEventListener('resize', fit); U.off('draw:try', onTry); U.off('resume', again); U.off('connected', again); Draw.redraw = Draw.seg = Draw.panel = null; });
   tools(); panel(); fit();
   U.send('draw:hello');
 };

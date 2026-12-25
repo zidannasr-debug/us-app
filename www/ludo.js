@@ -31,7 +31,7 @@ const Ludo = (window.Ludo = {
   players() { return [U.uid, U.partner ? U.partner.id : 'x'].sort(); }, // seat 0 = red, seat 1 = yellow
   fresh() {
     const [a, b] = this.players();
-    this.st = { v: Date.now(), turn: a, dice: 0, rollV: 0, rolled: false, sixes: 0, tok: { [a]: [-1, -1, -1, -1], [b]: [-1, -1, -1, -1] }, winner: null, last: null, note: '' };
+    this.st = { v: GameSync.ver(this.st), turn: a, dice: 0, rollV: 0, rolled: false, sixes: 0, tok: { [a]: [-1, -1, -1, -1], [b]: [-1, -1, -1, -1] }, winner: null, last: null, note: '' };
     this.save();
   },
   seatOf(uid) { return this.players().indexOf(uid); },
@@ -54,7 +54,7 @@ U.on('ludo:hello', () => { if (U.tab !== 'ludo') { try { const s = localStorage.
 
 // ---------- sounds made on the fly ----------
 const LudoFx = {
-  ac() { return U._ac || (U._ac = new (window.AudioContext || window.webkitAudioContext)()); },
+  ac() { return U.ac(); },
   noise(len, freq, gain) {
     try {
       const ac = this.ac(), b = ac.createBuffer(1, ac.sampleRate * len, ac.sampleRate), d = b.getChannelData(0);
@@ -79,9 +79,10 @@ const LudoFx = {
   win() { [523, 659, 784, 1046, 784, 1046, 1318].forEach((f, i) => setTimeout(() => this.tone(f, f * 1.01, 0.22, 0.08, 'triangle'), i * 120)); },
 };
 
-U.screens.ludo = (v) => {
+U.screens.ludo = async (v) => {
   Ludo.load();
-  if (!Ludo.st || !Ludo.st.tok || !Ludo.st.tok[U.uid]) Ludo.fresh();
+  const good = (s) => !!(s && s.tok && Ludo.players().every((id) => s.tok[id])); // a game started before the other one joined has no seat for them
+  if (!good(Ludo.st)) { const s = await GameSync.get('ludo'); if (!v.isConnected) return; if (good(s)) Ludo.st = s; else { Ludo.fresh(); Ludo.st.v = 1; } }
   v.className = 'screen ludo-dark';
   document.body.classList.add('ludo-on');
   const C = 24, S = C * 15;
@@ -142,7 +143,7 @@ U.screens.ludo = (v) => {
     <div class="ludo-score" id="lsc"></div>`;
   $('#lBack').onclick = () => U.go('games');
   $('#lInv').onclick = () => Games.invite('ludo');
-  $('#lNew').onclick = () => { if (!confirm(t('newGame') + '؟')) return; Ludo.fresh(); U.send('ludo:state', Ludo.st); lastRollV = 0; render(); };
+  $('#lNew').onclick = async () => { if (!(await U.ask(t('newGame') + '؟', t('yes'), false))) return; Ludo.fresh(); U.send('ludo:state', Ludo.st); GameSync.put('ludo', Ludo.st); lastRollV = 0; render(); };
   $('#dieWrap').onclick = () => roll();
   if (Ludo.st.dice) showDie(Ludo.st.dice, false);
 
@@ -260,14 +261,14 @@ U.screens.ludo = (v) => {
       pop(m.uid === U.uid ? '😈' : '😤', col);
       await Promise.all(m.cap.map((c) => flyHome(c.uid, c.j, Ludo.cell(c.uid, c.j, c.from))));
     } else if (m.to === 56) { sparks([7, 7], '#ffd23f'); LudoFx.home(); pop('⭐'); }
-    else if (st.note === 'six' && m.uid === U.uid) pop('+1 🎲', '#ffd23f');
+    else if (st.note === 'six' && m.uid === U.uid) pop(plus(1, ' 🎲'), '#ffd23f');
     busy = false;
     if (st.winner) { confetti(); LudoFx.win(); pop(st.winner === U.uid ? '🏆' : '😅'); }
     render();
   };
 
   // ---------- turns ----------
-  const push = (note) => { const st = Ludo.st; st.v = Date.now(); if (note !== undefined) st.note = note; Ludo.save(); U.send('ludo:state', st); };
+  const push = (note) => { const st = Ludo.st; st.v = GameSync.ver(st); if (note !== undefined) st.note = note; Ludo.save(); U.send('ludo:state', st); GameSync.put('ludo', st); };
   const nextTurn = () => { const st = Ludo.st; st.turn = Ludo.other(st.turn); st.rolled = false; st.sixes = 0; };
   const roll = () => {
     const st = Ludo.st; if (st.turn !== U.uid || st.rolled || st.winner || rolling || busy) return;
@@ -320,7 +321,10 @@ U.screens.ludo = (v) => {
   };
   const onHello = () => U.send('ludo:state', Ludo.st);
   U.on('ludo:state', onState); U.on('ludo:hello', onHello);
-  U.send('ludo:hello');
-  U.onLeave(() => { document.body.classList.remove('ludo-on'); U.off('ludo:state', onState); U.off('ludo:hello', onHello); });
   render();
+  const stop = GameSync.watch('ludo', (s) => good(s) && onState(s), v);
+  U.onLeave(() => { stop(); document.body.classList.remove('ludo-on'); if (U.bars) U.bars(); U.off('ludo:state', onState); U.off('ludo:hello', onHello); });
+  if (U.bars) U.bars(true);
+  // the app was closed right after a roll with no move: the turn passes now instead of getting stuck
+  const s0 = Ludo.st; if (s0.turn === U.uid && s0.rolled && !s0.winner && !Ludo.movable(U.uid).length) setTimeout(() => { if (Ludo.st === s0 && s0.rolled) { nextTurn(); push(''); render(); } }, 900);
 };

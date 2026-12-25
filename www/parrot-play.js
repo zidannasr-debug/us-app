@@ -54,12 +54,12 @@ Object.assign(Parrot, {
     s.coins = s.coins == null ? 40 : s.coins; s.inv = s.inv || {}; s.owned = s.owned || []; s.wear = s.wear || {}; s.room = s.room || [];
     s.best = s.best || {}; s.daily = s.daily || {}; s.streak = s.streak || { d: '', n: 0 }; return s;
   },
-  today() { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; },
+  today() { return this.ymd(this.cairo()); },
   // daily tasks for me: done by doing things; each finished task pays once
   TASKS: [['feed', 2], ['play', 1], ['game', 1], ['teach', 1]],
   myDay(s = this.st) { const d = this.today(); let m = s.daily[U.uid]; if (!m || m.d !== d) m = s.daily[U.uid] = { d, feed: 0, play: 0, game: 0, teach: 0, paid: [], gift: false }; return m; },
   // keep the streak of days you looked after it
-  tickStreak(s) { const d = this.today(); if (s.streak.d === d) return; const y = new Date(Date.now() - 86400000); const yd = `${y.getFullYear()}-${y.getMonth() + 1}-${y.getDate()}`; s.streak = { d, n: s.streak.d === yd ? s.streak.n + 1 : 1 }; },
+  tickStreak(s) { const c = this.cairo(), d = this.ymd(c); if (s.streak.d === d || this.later(s.streak.d, d)) return; c.setUTCDate(c.getUTCDate() - 1); s.streak = { d, n: s.streak.d === this.ymd(c) ? s.streak.n + 1 : 1 }; },
   // count a task and pay what's due; returns coins earned from tasks
   task(s, k) {
     const m = this.myDay(s); if (m[k] == null) return 0; m[k]++;
@@ -155,13 +155,13 @@ const ParrotGames = (window.ParrotGames = {
     let closed = false, g = null; const close = () => { if (closed) return; closed = true; el.remove(); onClose && onClose(); };
     // leaving a game early with ✕ still counts what you scored (and the wish, if it was this game)
     el.querySelector('#pgx').onclick = () => { if (g && !g._over && g.onQuit) g.onQuit(); close(); };
-    return g = { el, cv, x, W, H, close, isClosed: () => closed, score: (n) => (el.querySelector('#pgs').textContent = n), msg: (h2) => (el.querySelector('#pgm').innerHTML = h2) };
+    return g = { el, cv, x, W, H, close, isClosed: () => closed || !el.isConnected, score: (n) => (el.querySelector('#pgs').textContent = n), msg: (h2) => (el.querySelector('#pgm').innerHTML = h2) };
   },
   over(g, score, game, done) {
     g._over = true;
     const best = (Parrot.st.best[game] || {}), mine = best[U.uid] || 0, theirs = best[U.partner ? U.partner.id : 'x'] || 0;
     const coins = game === 'simon' ? score * 3 : game === 'catch' ? Math.ceil(score / 2) : score * 2;
-    g.msg(`<div class="pg-card"><div class="pg-big">${score}</div><div>${score > mine ? '🏆 ' + t('pgNewBest') : `${t('pgBest')}: ${mine}`}</div><div class="muted">${h(U.partnerName())}: ${theirs}${score > theirs && theirs ? ' · ' + t('pgBeat') + ' 😎' : ''}</div><div class="pg-coins">+${coins} 🪙</div><button class="btn" id="pgA">${t('pgAgain')}</button><button class="btn ghost" id="pgB">${t('done')}</button></div>`);
+    g.msg(`<div class="pg-card"><div class="pg-big">${score}</div><div>${score > mine ? '🏆 ' + t('pgNewBest') : `${t('pgBest')}: ${mine}`}</div><div class="muted">${h(U.partnerName())}: ${theirs}${score > theirs && theirs ? ' · ' + t('pgBeat') + ' 😎' : ''}</div><div class="pg-coins">${plus(coins, ' 🪙')}</div><button class="btn" id="pgA">${t('pgAgain')}</button><button class="btn ghost" id="pgB">${t('done')}</button></div>`);
     done(score, coins, score > mine);
     g.el.querySelector('#pgA').onclick = () => { g.close(); this.start(game, done); };
     g.el.querySelector('#pgB').onclick = () => g.close();

@@ -22,7 +22,7 @@ const Uno = (window.Uno = {
     const [a, b] = this.players(), deck = this.newDeck(), hands = { [a]: [], [b]: [] };
     for (let k = 0; k < 7; k++) { hands[a].push(deck.pop()); hands[b].push(deck.pop()); }
     let top; do { top = deck.pop(); if (!/^\d$/.test(top.v)) { deck.unshift(top); top = null; } } while (!top); // start on a number
-    this.st = { v: Date.now(), deck, discard: [top], hands, color: top.c, turn: starter || a, drawn: null, uno: {}, uncalled: null, winner: null, last: null };
+    this.st = { v: GameSync.ver(this.st), deck, discard: [top], hands, color: top.c, turn: starter || a, drawn: null, uno: {}, uncalled: null, winner: null, last: null };
     this.save();
   },
   top() { const d = this.st.discard; return d[d.length - 1]; },
@@ -49,9 +49,10 @@ const UnoFx = {
   win() { const f = LF(); if (f) f.win(); },
 };
 
-U.screens.uno = (v) => {
+U.screens.uno = async (v) => {
   Uno.load();
-  if (!Uno.st || !Uno.st.hands || !Uno.st.hands[U.uid]) Uno.fresh();
+  const good = (s) => !!(s && s.hands && Uno.players().every((id) => s.hands[id]) && s.discard && s.discard.length);
+  if (!good(Uno.st)) { const s = await GameSync.get('uno'); if (!v.isConnected) return; if (good(s)) Uno.st = s; else { Uno.fresh(); GameSync.put('uno', Uno.st); U.send('uno:state', Uno.st); } }
   v.className = 'screen ludo-dark noscroll uno-screen';
   document.body.classList.add('ludo-on');
   let busy = false, prev = JSON.parse(JSON.stringify(Uno.st));
@@ -78,7 +79,7 @@ U.screens.uno = (v) => {
     <div class="ludo-score" id="usc" style="margin-top:6px"></div>`;
   $('#uBack').onclick = () => U.go('games');
   $('#uInv').onclick = () => Games.invite('uno');
-  $('#uNew').onclick = () => { if (!confirm(t('newGame') + '؟')) return; Uno.fresh(Uno.other(Uno.st.turn)); push(); prev = JSON.parse(JSON.stringify(Uno.st)); render(); };
+  $('#uNew').onclick = async () => { if (!(await U.ask(t('newGame') + '؟', t('yes'), false))) return; Uno.fresh(Uno.other(Uno.st.turn)); push(); prev = JSON.parse(JSON.stringify(Uno.st)); render(); };
 
   // ---------- drawing ----------
   const render = (anim) => {
@@ -168,7 +169,7 @@ U.screens.uno = (v) => {
     const mine = l.uid === U.uid;
     if (l.type === 'play') {
       const c = l.card, col = UNO_COL[st.color];
-      if (c.v === 'd2') pop('+2', col); else if (c.v === 'w4') pop('+4 🌈', col); else if (c.v === 's') pop('⊘', col); else if (c.v === 'r') pop('⇄', col); else if (c.v === 'w') pop('🌈', col);
+      if (c.v === 'd2') pop(plus(2), col); else if (c.v === 'w4') pop(plus(4, ' 🌈'), col); else if (c.v === 's') pop('⊘', col); else if (c.v === 'r') pop('⇄', col); else if (c.v === 'w') pop('🌈', col);
       if (c.v === 'd2' || c.v === 'w4') { U.haptic(mine ? 'light' : 'heavy'); if (!mine) UnoFx.bad(); }
     }
     if (l.type === 'uno') { pop('UNO!', '#ff5a5f'); UnoFx.shout(); }
@@ -177,7 +178,7 @@ U.screens.uno = (v) => {
   };
 
   // ---------- moves ----------
-  const push = () => { const st = Uno.st; st.v = Date.now(); Uno.save(); U.send('uno:state', st); };
+  const push = () => { const st = Uno.st; st.v = GameSync.ver(st); Uno.save(); U.send('uno:state', st); GameSync.put('uno', st); };
   const after = (how) => { push(); effects(Uno.st); render(how); prev = JSON.parse(JSON.stringify(Uno.st)); };
   const play = (id, chosen) => {
     const st = Uno.st, me = U.uid, them = Uno.other(me);
@@ -232,9 +233,10 @@ U.screens.uno = (v) => {
   };
   const onHello = () => U.send('uno:state', Uno.st);
   U.on('uno:state', onState); U.on('uno:hello', onHello);
-  U.send('uno:hello');
-  U.onLeave(() => { document.body.classList.remove('ludo-on'); U.off('uno:state', onState); U.off('uno:hello', onHello); });
   render();
+  const stop = GameSync.watch('uno', (s) => good(s) && onState(s), v);
+  U.onLeave(() => { stop(); document.body.classList.remove('ludo-on'); if (U.bars) U.bars(); $$('.uno-pick').forEach((x) => x.remove()); U.off('uno:state', onState); U.off('uno:hello', onHello); });
+  if (U.bars) U.bars(true);
 };
 
 function unoConfetti() {

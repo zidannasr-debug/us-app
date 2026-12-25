@@ -100,7 +100,7 @@ h3 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
 .chat-head .act { color: var(--accent); padding: 4px 6px; display: grid; place-items: center; }
 #pinbar { font-size: 14px; background: var(--bar); padding: 8px 16px; display: flex; gap: 8px; align-items: center; border-bottom: .5px solid var(--sep); color: var(--muted); }
 #pinbar .ic { color: var(--orange); }
-#msgs { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; background-size: cover; background-position: center; }
+#msgs { flex: 1; min-width: 0; overflow-y: auto; overflow-anchor: none; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; background-size: cover; background-position: center; }
 .msg { max-width: 75%; padding: 7px 12px; border-radius: 18px; position: relative; word-wrap: break-word; line-height: 1.3; font-size: 17px; margin-top: 2px; }
 .msg .tx { white-space: pre-wrap; }
 .msg.me { align-self: flex-end; background: var(--blue); color: #fff; }
@@ -138,14 +138,15 @@ h3 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
 @keyframes fade { from { opacity: 0 } }
 .sheet { background: var(--bg); width: 100%; max-height: 90vh; overflow-y: auto; border-radius: 12px 12px 0 0; padding: 8px 16px calc(var(--sab) + 18px); animation: up .3s cubic-bezier(.2,.9,.3,1); }
 @keyframes up { from { transform: translateY(100%) } }
-.sheet .grab { width: 36px; height: 5px; background: var(--muted2); border-radius: 3px; margin: 0 auto 14px; }
+.sheet .grab { width: 36px; height: 5px; background: var(--muted2); border-radius: 3px; margin: 0 auto 14px; position: relative; touch-action: none; }
+.sheet .grab::before { content: ''; position: absolute; inset: -14px -46vw -16px; }
 .sheet h3 { text-align: center; margin-bottom: 14px; }
 .menu { background: var(--bg2); border-radius: 12px; overflow: hidden; }
 .menu button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: start; padding: 13px 16px; font-size: 17px; position: relative; }
 .menu button + button::before { content: ''; position: absolute; top: 0; left: 0; right: 0; border-top: .5px solid var(--sep); }
 .menu .danger { color: var(--red); }
 .emojis { display: flex; justify-content: space-around; font-size: 30px; padding: 8px 6px; background: var(--bg2); border-radius: 30px; margin-bottom: 12px; }
-#toast { position: fixed; top: calc(var(--sat) + 10px); left: 50%; transform: translateX(-50%); background: var(--bar); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: 0 6px 30px rgba(0,0,0,.18); padding: 12px 18px; border-radius: 22px; z-index: 50; font-size: 15px; font-weight: 500; transition: opacity .3s; max-width: 90vw; text-align: center; }
+#toast { position: fixed; top: calc(var(--sat) + 10px); left: 50%; transform: translateX(-50%); background: var(--bar); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: 0 6px 30px rgba(0,0,0,.18); padding: 12px 18px; border-radius: 22px; z-index: 9600; font-size: 15px; font-weight: 500; transition: opacity .3s; max-width: 90vw; text-align: center; }
 
 .list-item { display: flex; align-items: center; gap: 12px; padding: 11px 0; }
 .list-item + .list-item { border-top: .5px solid var(--sep); }
@@ -163,7 +164,7 @@ h3 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
 .chk { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--muted2); display: grid; place-items: center; flex: none; color: #fff; font-size: 14px; font-weight: 700; }
 .dream.done .chk, .chk.on { background: var(--accent); border-color: var(--accent); }
 
-#callscreen { position: fixed; inset: 0; z-index: 40; background: linear-gradient(180deg,#4b4f58,#1c1d21); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(var(--sat) + 50px) 24px calc(var(--sab) + 50px); }
+#callscreen { position: fixed; inset: 0; z-index: 9500; background: linear-gradient(180deg,#4b4f58,#1c1d21); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(var(--sat) + 50px) 24px calc(var(--sab) + 50px); }
 #callscreen.sleep { background: #000; }
 #callscreen.sleep .cs-ui { opacity: 0; transition: opacity .6s; }
 #callscreen.sleep.show .cs-ui { opacity: 1; }
@@ -261,7 +262,7 @@ h3 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
 .draw-colors button.on { border-color: var(--bg2); box-shadow: 0 0 0 2px var(--accent); }
 .draw-row { display: flex; justify-content: space-between; margin-top: 8px; }
 .draw-row .tool { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; color: var(--text); background: var(--fill); }
-.draw-row .tool.on { background: var(--accent); color: #fff; }
+.draw-row .tool.on { background: var(--accent); color: var(--bg); }
 .draw-row .tool i { display: block; border-radius: 50%; background: currentColor; }
 .card.guess { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 10px 12px; }
 .card.guess.col { flex-direction: column; align-items: stretch; }
@@ -674,7 +675,7 @@ body.ludo-on #tabs button.on { color: #8fb8ff; }
 /* ---------- themes (html[data-th]) ---------- */
 :root[data-th=light] { color-scheme: light; --bg: #f2f2f7; --bg2: #fff; --bg3: #e5e5ea; --fill: rgba(120,120,128,.12); --fill2: rgba(120,120,128,.2); --sep: rgba(60,60,67,.22); --text: #000; --muted: rgba(60,60,67,.6); --muted2: rgba(60,60,67,.3); --blue: #007aff; --bar: rgba(249,249,249,.82); --them: #e9e9eb; --themText: #000; --accent: #007aff; }
 :root[data-th=dark] { color-scheme: dark; --bg: #000; --bg2: #1c1c1e; --bg3: #2c2c2e; --fill: rgba(118,118,128,.24); --fill2: rgba(118,118,128,.32); --sep: rgba(84,84,88,.6); --text: #fff; --muted: rgba(235,235,245,.6); --muted2: rgba(235,235,245,.3); --blue: #0a84ff; --bar: rgba(22,22,24,.82); --them: #26252a; --themText: #fff; --accent: #0a84ff; }
-:root[data-th=us] { color-scheme: dark; --bg: #000; --bg2: #121214; --bg3: #1d1d20; --fill: rgba(255,255,255,.1); --fill2: rgba(255,255,255,.16); --sep: rgba(255,255,255,.1); --text: #fff; --muted: rgba(235,235,245,.55); --muted2: rgba(235,235,245,.3); --blue: #34343a; --bar: rgba(8,8,10,.9); --them: #1e1e22; --themText: #fff; --accent: #fff; }
+:root[data-th=us] { color-scheme: dark; --bg: #000; --bg2: #121214; --bg3: #1d1d20; --fill: rgba(255,255,255,.1); --fill2: rgba(255,255,255,.16); --sep: rgba(255,255,255,.1); --text: #fff; --muted: rgba(235,235,245,.55); --muted2: rgba(235,235,245,.3); --blue: #0a84ff; --bar: rgba(8,8,10,.9); --them: #1e1e22; --themText: #fff; --accent: #fff; }
 :root[data-th=midnight] { color-scheme: dark; --bg: #070c1f; --bg2: #111933; --bg3: #1a2445; --fill: rgba(140,170,255,.12); --fill2: rgba(140,170,255,.2); --sep: rgba(140,170,255,.14); --text: #eef3ff; --muted: rgba(220,230,255,.58); --muted2: rgba(220,230,255,.3); --blue: #3d7bff; --bar: rgba(7,12,31,.9); --them: #1a2445; --themText: #eef3ff; --accent: #5aa9ff; }
 :root[data-th=plum] { color-scheme: dark; --bg: #12081a; --bg2: #1f1029; --bg3: #2c1838; --fill: rgba(230,140,255,.12); --fill2: rgba(230,140,255,.2); --sep: rgba(230,140,255,.14); --text: #fbf0ff; --muted: rgba(245,225,255,.58); --muted2: rgba(245,225,255,.3); --blue: #a43fd0; --bar: rgba(18,8,26,.9); --them: #2c1838; --themText: #fbf0ff; --accent: #e36bff; }
 :root[data-th=rose] { color-scheme: light; --bg: #fff0f5; --bg2: #fff; --bg3: #ffe0ea; --fill: rgba(255,45,120,.08); --fill2: rgba(255,45,120,.14); --sep: rgba(160,40,90,.16); --text: #2a0b18; --muted: rgba(110,40,70,.62); --muted2: rgba(110,40,70,.32); --blue: #ff2d78; --bar: rgba(255,244,248,.86); --them: #ffe0ea; --themText: #2a0b18; --accent: #ff2d78; }
@@ -868,6 +869,9 @@ body.pm-flash::after { content: ''; position: fixed; inset: 0; background: #fff;
 .pr-more, .pm-row { display: contents; }
 .pr-ab { flex: 1 1 0; min-width: 0; padding: 7px 2px 6px; border-radius: 16px; background: var(--bg2); box-shadow: 0 1px 4px rgba(0,0,0,.08); display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11.5px; font-weight: 700; color: var(--text); }
 .pr-ab span { font-size: 22px; line-height: 1.1; }
+/* holding a button must not be taken for a scroll, and pictures that are buttons don't open the iPhone's picture menu */
+#aT { touch-action: none; }
+button, button img, .avatar { -webkit-touch-callout: none; }
 .pr-ab { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
 .pr-acts { gap: 5px; }
 .pr-ab.rec { background: var(--red); color: #fff; animation: pulse 1s infinite; }
@@ -935,3 +939,43 @@ body.pm-flash::after { content: ''; position: fixed; inset: 0; background: #fff;
 @keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 @keyframes fadeIn { from { opacity: 0; } }
 .adv-koko .zz { display: none; }
+
+/* ---------- chat: pieces of a bubble that change on their own, unsent messages, back to the newest, recording bar ---------- */
+.pt { display: contents; }
+.msgwrap { flex: 1; min-height: 0; position: relative; display: flex; }
+#cEnd { position: absolute; bottom: 12px; inset-inline-end: 12px; width: 38px; height: 38px; border-radius: 50%; background: var(--bar); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: .5px solid var(--sep); box-shadow: 0 3px 12px rgba(0,0,0,.25); color: var(--accent); display: grid; place-items: center; z-index: 2; }
+#cEnd .ic { transform: rotate(90deg); }
+.msg.fail { opacity: .75; }
+.msg .nosend { color: #ff453a; font-weight: 600; opacity: 1; }
+.msg.me.fail .meta { opacity: 1; background: rgba(255,255,255,.92); border-radius: 9px; padding: 1px 7px; margin-top: 4px; }
+.msg.miss.fail .meta, .msg.media.fail .meta { background: none; }
+.msg .tx a { color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.inputwrap { position: relative; }
+#recbar { position: absolute; inset: 0; display: flex; align-items: center; gap: 8px; background: var(--bg2); border-radius: 20px; padding-inline-end: 3px; z-index: 1; }
+#recbar i { width: 10px; height: 10px; border-radius: 50%; background: var(--red); animation: pulse 1s infinite; }
+#recbar b { font-variant-numeric: tabular-nums; font-weight: 500; }
+#recbar #rcX { color: var(--red); }
+
+/* ---------- question box, offline pill, typing without the tab bar ---------- */
+.ask-bg { position: fixed; inset: 0; z-index: 9700; background: rgba(0,0,0,.35); display: grid; place-items: center; animation: fade .15s; }
+.ask { width: 270px; border-radius: 14px; overflow: hidden; background: var(--bg2); box-shadow: 0 20px 60px rgba(0,0,0,.35); animation: askIn .18s ease-out; }
+@keyframes askIn { from { transform: scale(1.12); opacity: 0; } }
+.ask-t { padding: 20px 18px; text-align: center; font-size: 17px; font-weight: 600; line-height: 1.45; }
+.ask-b { display: flex; border-top: .5px solid var(--sep); }
+.ask-b button { flex: 1; min-height: 46px; font-size: 17px; color: var(--accent); }
+.ask-b button + button { border-inline-start: .5px solid var(--sep); font-weight: 600; }
+.ask-b .bad { color: var(--red); }
+#net { position: fixed; top: calc(var(--sat) + 4px); left: 50%; transform: translateX(-50%); z-index: 9400; background: #3a3a3c; color: #fff; font-size: 13px; font-weight: 500; padding: 6px 14px; border-radius: 16px; max-width: 92vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 16px rgba(0,0,0,.3); pointer-events: none; }
+.kb #tabs { display: none; }
+.kb .screen.noscroll { padding-bottom: 0; }
+.kb .screen { padding-bottom: 24px; }
+
+/* UNO and drawing fill the screen: keep clear of the iPhone's top and sides like every other page */
+.screen.uno-screen { padding: calc(var(--sat) + 8px) 14px calc(var(--sab) + 58px); }
+.screen.draw-screen { padding: calc(var(--sat) + 8px) 14px calc(var(--sab) + 58px); }
+/* hearts, "upset" and make-ups are a big emoji on the wall, without a bubble around them */
+.msg.miss.me, .msg.miss.them { background: none; color: var(--text); }
+.msg.miss.me .meta, .msg.miss.them .meta { color: var(--muted); opacity: 1; }
+.msg.miss .quote { background: var(--fill); }
+.vent .vheard { background: var(--purple); color: #fff !important; }
+.ucard { direction: ltr; }

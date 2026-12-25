@@ -358,7 +358,7 @@ Object.assign(Punch, {
   // a high cartoon squeal for the low blow
   squeak() {
     try {
-      const ac = U._ac || (U._ac = new (window.AudioContext || window.webkitAudioContext)()), t0 = ac.currentTime + 0.05;
+      const ac = U.ac(), t0 = ac.currentTime + 0.05;
       const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine';
       o.frequency.setValueAtTime(700, t0); o.frequency.exponentialRampToValueAtTime(1900, t0 + 0.5); o.frequency.exponentialRampToValueAtTime(1500, t0 + 0.9);
       const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 9; lg.gain.value = 60; lfo.connect(lg); lg.connect(o.frequency);

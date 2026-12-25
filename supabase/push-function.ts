@@ -16,7 +16,7 @@ async function apnsToken() {
   apnsAt = Date.now();
   return apnsJwt;
 }
-async function sendApns(token: string, title: string, body: string, type: string, tag: string) {
+async function sendApns(token: string, title: string, body: string, type: string, tag: string, badge: number) {
   const isCall = type === "call" || type === "video";
   const r = await fetch(`https://api.push.apple.com/3/device/${token}`, {
     method: "POST",
@@ -28,7 +28,7 @@ async function sendApns(token: string, title: string, body: string, type: string
       "apns-collapse-id": tag.slice(0, 64),
       "apns-expiration": String(Math.floor(Date.now() / 1000) + (isCall ? 45 : 86400)),
     },
-    body: JSON.stringify({ aps: { alert: { title, body }, sound: "default", "thread-id": type, "interruption-level": isCall ? "time-sensitive" : "active" }, type }),
+    body: JSON.stringify({ aps: { alert: { title, body }, badge, sound: "default", "thread-id": type, "interruption-level": isCall ? "time-sensitive" : "active" }, type }),
   });
   return r.status;
 }
@@ -39,6 +39,7 @@ const cors = {
 };
 
 // Notification texts. Messages never show their content.
+// The plain one is sent by him (so it speaks to her), "_f" is sent by her (so it speaks to him).
 const TEXTS: Record<string, { ar: [string, string]; en: [string, string] }> = {
   message: { ar: ["Us", "رسالة جديدة 💬"], en: ["Us", "New message 💬"] },
   call: { ar: ["Us", "مكالمة واردة 📞"], en: ["Us", "Incoming call 📞"] },
@@ -46,7 +47,8 @@ const TEXTS: Record<string, { ar: [string, string]; en: [string, string] }> = {
   missed: { ar: ["Us", "مكالمة فايتة"], en: ["Us", "Missed call"] },
   miss: { ar: ["Us", "وحشتيني ❤️"], en: ["Us", "I miss you ❤️"] },
   miss_f: { ar: ["Us", "وحشتني ❤️"], en: ["Us", "I miss you ❤️"] },
-  touch: { ar: ["Us", "مستنيك تلمس الشاشة 👆"], en: ["Us", "Waiting for your touch 👆"] },
+  touch: { ar: ["Us", "مستنيكي تلمسي الشاشة 👆"], en: ["Us", "Waiting for your touch 👆"] },
+  touch_f: { ar: ["Us", "مستنياك تلمس الشاشة 👆"], en: ["Us", "Waiting for your touch 👆"] },
   moon: { ar: ["Us", "بيبص للقمر دلوقتي 🌙"], en: ["Us", "Looking at the moon right now 🌙"] },
   moon_f: { ar: ["Us", "بتبص للقمر دلوقتي 🌙"], en: ["Us", "Looking at the moon right now 🌙"] },
   moonboth: { ar: ["Us", "بصّيتوا للقمر في نفس الوقت 🌕✨"], en: ["Us", "You both looked at the moon together 🌕✨"] },
@@ -54,7 +56,16 @@ const TEXTS: Record<string, { ar: [string, string]; en: [string, string] }> = {
   game_f: { ar: ["Us", "عايزة تلعب معاك 🎮"], en: ["Us", "Wants to play with you 🎮"] },
   upset: { ar: ["Us", "فيه حد زعلان منك 🥺"], en: ["Us", "Someone is upset with you 🥺"] },
   makeup: { ar: ["Us", "جالك صلح 🤍"], en: ["Us", "Someone made up with you 🤍"] },
-  letter: { ar: ["Us", "جواب جديد مستنيك 💌"], en: ["Us", "A new letter is waiting 💌"] },
+  letter: { ar: ["Us", "جواب جديد مستنيكي 💌"], en: ["Us", "A new letter is waiting 💌"] },
+  letter_f: { ar: ["Us", "جواب جديد مستنيك 💌"], en: ["Us", "A new letter is waiting 💌"] },
+  vent: { ar: ["Us", "فيه فضفضة جديدة… اسمعي بس 🤍"], en: ["Us", "Something was shared with you… just listen 🤍"] },
+  vent_f: { ar: ["Us", "فيه فضفضة جديدة… اسمع بس 🤍"], en: ["Us", "Something was shared with you… just listen 🤍"] },
+  heard: { ar: ["Us", "سمعتك 🤍"], en: ["Us", "I hear you 🤍"] },
+  thought: { ar: ["Us", "خاطرة جديدة ✨"], en: ["Us", "A new thought ✨"] },
+  comment: { ar: ["Us", "تعليق جديد على خاطرتك 💭"], en: ["Us", "A comment on your thought 💭"] },
+  quiz: { ar: ["Us", "عنده سؤال ليكي: تعرفيه قد إيه؟ 🧠"], en: ["Us", "How well do you know me? A new question 🧠"] },
+  quiz_f: { ar: ["Us", "عندها سؤال ليك: تعرفها قد إيه؟ 🧠"], en: ["Us", "How well do you know me? A new question 🧠"] },
+  koko: { ar: ["Us", "كوكو جايبلك رسالة 🦜💌"], en: ["Us", "Koko has a message for you 🦜💌"] },
 };
 
 Deno.serve(async (req) => {
@@ -67,6 +78,8 @@ Deno.serve(async (req) => {
     const { data: u } = await admin.auth.getUser(auth.replace("Bearer ", ""));
     if (!u?.user) return new Response("no", { status: 401, headers: cors });
     const me = u.user.id;
+    const { data: profs } = await admin.from("profiles").select("id, lang, gender");
+    if (!profs?.some((p) => p.id === me)) return new Response("no", { status: 401, headers: cors }); // only the two of you
 
     const { type = "message", tag } = await req.json().catch(() => ({}));
     const { data: rows } = await admin.from("app_keys").select("name, value").in("name", ["vapid_public", "vapid_private"]);
@@ -80,9 +93,11 @@ Deno.serve(async (req) => {
     webpush.setVapidDetails("mailto:us@example.com", pub, priv);
 
     const { data: subs } = await admin.from("push_subs").select("endpoint, owner, sub").neq("owner", me);
-    const { data: profs } = await admin.from("profiles").select("id, lang, gender");
     const meFemale = profs?.find((p) => p.id === me)?.gender === "f";
     const langOf = (id: string) => (profs?.find((p) => p.id === id)?.lang === "en" ? "en" : "ar");
+    // the number on the app icon: messages of mine they haven't seen yet
+    const { count } = await admin.from("messages").select("id", { count: "exact", head: true }).eq("sender", me).eq("deleted", false).is("seen_at", null);
+    const badge = Math.max(1, count ?? 1);
 
     for (const s of subs ?? []) {
       const t = (meFemale && TEXTS[type + "_f"]) || TEXTS[type] || TEXTS.message;
@@ -90,7 +105,7 @@ Deno.serve(async (req) => {
       const payload = JSON.stringify({ title, body, type, tag: tag ?? type });
       try {
         if (s.sub.apns) {
-          const st = await sendApns(s.sub.apns, title, body, type, tag ?? type);
+          const st = await sendApns(s.sub.apns, title, body, type, tag ?? type, badge);
           if (st === 410) await admin.from("push_subs").delete().eq("endpoint", s.endpoint);
           continue;
         }
