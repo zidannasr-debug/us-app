@@ -133,7 +133,7 @@ const News = (window.News = {
   card(el, all) {
     if (!el) return; const list = this.rows(), show = all ? list : list.slice(0, list.length === 5 ? 5 : 4), rest = list.length - show.length;
     el.classList.toggle('hidden', !list.length); if (!list.length) return (el.innerHTML = '');
-    const html = `<div class="nw-h">${t('newToday')}</div>${show.map(({ p, it, n, at }) => `<button class="nw-row" data-go="${p}">${this.icon(p)}<span class="nw-t"><b>${this.text(it)}</b>${it.x ? `<small>${h(String(it.x).replace(/\s+/g, ' ').slice(0, 90))}</small>` : ''}</span>${n > 1 ? `<span class="nb" dir="ltr">${this.num(n)}</span>` : at > 1e12 && !['daily', 'xo', 'ludo', 'uno'].includes(p) ? `<span class="nw-at">${U.ago(at)}</span>` : n ? '<span class="nb dot"></span>' : ''}</button>`).join('')}${rest > 0 ? `<button class="nw-more">${t('nwMore').replace('{n}', rest)}</button>` : ''}`;
+    const html = `<div class="nw-h">${t('newToday')}</div>${show.map(({ p, it, n, at }) => `<button class="nw-row" data-go="${p}">${this.icon(p)}<span class="nw-t"><b>${this.text(it)}</b>${it.x ? `<small dir="auto">${h(String(it.x).replace(/\s+/g, ' ').slice(0, 90))}</small>` : ''}</span>${n > 1 ? `<span class="nb" dir="ltr">${this.num(n)}</span>` : at > 1e12 && !['daily', 'xo', 'ludo', 'uno'].includes(p) ? `<span class="nw-at">${U.ago(at)}</span>` : n ? '<span class="nb dot"></span>' : ''}</button>`).join('')}${rest > 0 ? `<button class="nw-more">${t('nwMore').replace('{n}', rest)}</button>` : ''}`;
     if (el._h === html) return; el._h = html; el.innerHTML = html;
     $$('.nw-row', el).forEach((b) => (b.onclick = () => U.go(b.dataset.go)));
     const m = $('.nw-more', el); if (m) m.onclick = () => this.card(el, true);
@@ -142,7 +142,7 @@ const News = (window.News = {
     if (page === 'parrot' || page === 'calls') return; // Koko and the calls tell you by themselves
     if (U.tab === page || document.hidden || (window.Calls && Calls.cur) || $('#lock')) return;
     const old = $('#news'); if (old) old.remove();
-    const el = document.createElement('button'); el.id = 'news'; el.innerHTML = `${this.icon(page)}<span class="nw-t"><b>${this.text(it)}</b>${it.x ? `<small>${h(String(it.x).replace(/\s+/g, ' ').slice(0, 70))}</small>` : ''}</span>`;
+    const el = document.createElement('button'); el.id = 'news'; el.innerHTML = `${this.icon(page)}<span class="nw-t"><b>${this.text(it)}</b>${it.x ? `<small dir="auto">${h(String(it.x).replace(/\s+/g, ' ').slice(0, 70))}</small>` : ''}</span>`;
     document.body.appendChild(el); U.haptic('light'); U.beep(784, 120, 0.05);
     const close = () => { if (!el.isConnected) return; el.classList.add('out'); setTimeout(() => el.remove(), 300); };
     el.onclick = () => { el.remove(); U.go(page); }; setTimeout(close, 5000);

@@ -122,14 +122,14 @@ function memoryForm(m, pre) {
 U.screens.star = (v) => {
   const s = C.star;
   v.innerHTML = `${U.title(t('star'), 'more')}<div class="muted" style="margin:-6px 4px 12px">${h(s.name)}</div>
-    <div id="aladin"></div>
+    <div id="aladin" dir="ltr"></div>
     <div class="muted center" style="margin-top:6px" dir="ltr">RA ${h(s.ra)} · DEC ${h(s.dec)}</div>
     <div class="card" style="margin-top:12px"><h3>${t('starWhere')}</h3><div id="sw" class="center"></div><div id="point" class="center"></div>
       <button class="btn" id="go" style="margin-top:12px">${I('compass', 20)} ${t('starTap')}</button></div>`;
   // real sky survey image (Aladin Lite, CDS Strasbourg)
   const box = $('#aladin', v), sky = () => A.init.then(() => {
     if (!box.isConnected) return;
-    const al = A.aladin('#aladin', { survey: 'P/DSS2/color', fov: 0.4, target: `${s.raDeg} ${s.decDeg}`, showReticle: true, showZoomControl: true, showLayersControl: false, showGotoControl: false, showFullscreenControl: false, showFrame: false, showCooGridControl: false, showSimbadPointerControl: false, showProjectionControl: false, showSettingsControl: false, showShareControl: false, showStatusBar: false });
+    const al = A.aladin('#aladin', { survey: 'P/DSS2/color', fov: 0.4, target: `${s.raDeg} ${s.decDeg}`, showReticle: true, showZoomControl: true, showLayersControl: false, showGotoControl: false, showFullscreenControl: false, showFrame: false, showCooGridControl: false, showSimbadPointerControl: false, showProjectionControl: false, showSettingsControl: false, showShareControl: false, showStatusBar: false, showCooLocation: false, showFov: false });
     window._al = al;
   }).catch(noSky);
   const noSky = () => { if (box.isConnected && !box.children.length) box.innerHTML = `<div class="center" style="color:#fff;padding-top:130px"><div style="font-size:44px">✦</div><div style="opacity:.6;font-size:14px">${t('skyOff')}</div></div>`; };

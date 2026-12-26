@@ -264,6 +264,7 @@ U.screens.parrot = async (v) => {
     bird.classList.add(flying ? 'flying' : 'walking');
     const mid = { x: (a.x + b.x) / 2, y: Math.min(a.y, b.y) - (flying ? 60 : 8) };
     const an = bird.animate([{ transform: `translate(${a.x}px, ${a.y}px)` }, { transform: `translate(${mid.x}px, ${mid.y}px)` }, { transform: `translate(${b.x}px, ${b.y}px)` }], { duration: Math.max(700, far * (flying ? 3.2 : 9)), easing: 'ease-in-out' });
+    const follow = () => { if (an.playState !== 'running') return; fitBubbles(); requestAnimationFrame(follow); }; follow(); // his bubble stays in the room on the way too
     an.onfinish = () => { spot = s; place(s); bird.classList.remove('flying', 'walking'); res(); };
   });
   // keep the thought and speech bubbles inside the room

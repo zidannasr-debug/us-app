@@ -96,7 +96,7 @@ const ParrotAdv = (window.ParrotAdv = {
     if (el) return;
     el = document.createElement('button'); el.className = 'adv-ev';
     el.innerHTML = `<span>${waitingOnMe ? '🤝' : '⚡'}</span><b>${waitingOnMe ? t('advYourTurn') : t('advSomething')}</b>`;
-    el.style.top = (50 + Math.random() * 10) + '%';
+    el.style.top = (64 + Math.random() * 6) + '%'; // under his perch, his swing and his ladder
     el.onclick = (e) => { e.stopPropagation(); el.remove(); this.storyCard(this.current(Parrot.st)); };
     c.room.appendChild(el);
     const W = c.room.clientWidth, max = Math.max(8, W - el.offsetWidth - 8), min = Math.min(max, W * 0.33); // beside his perch, not over him, and inside the room

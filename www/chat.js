@@ -145,7 +145,7 @@ const Chat = (window.Chat = {
     };
     end.onclick = () => this.toEnd(true);
     // a photo that finishes loading makes its bubble taller: stay at the last message
-    box.addEventListener('load', () => { if (this.stick) box.scrollTop = box.scrollHeight; }, true);
+    for (const ev of ['load', 'error']) box.addEventListener(ev, () => { if (this.stick) box.scrollTop = box.scrollHeight; }, true);
     // the keyboard opening makes the chat shorter: keep the last message in view
     if (window.ResizeObserver) new ResizeObserver(() => { if (this.stick) box.scrollTop = box.scrollHeight; }).observe(box);
     // hold a message for its menu; a tap on a photo or video opens it
@@ -217,14 +217,14 @@ const Chat = (window.Chat = {
   pinbar() {
     const pb = $('#pinbar'), pins = this.pins; if (!pb) return;
     pb.classList.toggle('hidden', !pins.length); if (!pins.length) return;
-    pb.innerHTML = `${I('pin', 16)}<span class="grow">${h(this.preview(pins[pins.length - 1]))}</span>${pins.length > 1 ? `<b>${pins.length}</b>` : ''}`; pb.onclick = () => this.showPins();
+    pb.innerHTML = `${I('pin', 16)}<span class="grow" dir="auto">${h(this.preview(pins[pins.length - 1]))}</span>${pins.length > 1 ? `<b>${pins.length}</b>` : ''}`; pb.onclick = () => this.showPins();
   },
 
   gone(m) { return /^old:/.test(m.body || '') ? t('oldMedia') : t('deleted'); }, // dropped by the server to make room, not by one of you
   preview(m) {
     if (!m) return '';
     if (m.deleted) return this.gone(m);
-    return { image: '📷 ' + t('photo'), video: '🎥 ' + t('video'), voice: '🎤 ' + t('voice'), miss: '❤️', upset: '😤', makeup: '🤗' }[m.kind] || (m.body || '').slice(0, 80);
+    return { image: '📷 ' + t('photo'), video: '🎥 ' + t('video'), voice: '🎤 ' + t('voice'), miss: '❤️', upset: '😤', makeup: '🤗' }[m.kind] || U.short(m.body, 80);
   },
   // links in a message open in Safari
   linked(txt) { return String(txt || '').split(/((?:https?:\/\/|www\.)[^\s<]+[^\s<.,:;!?،؛؟)\]}"'])/i).map((x, i) => (i % 2 ? `<a href="${h(/^www/i.test(x) ? 'https://' + x : x)}" target="_blank" rel="noopener noreferrer" dir="ltr">${h(x)}</a>` : h(x))).join(''); },
@@ -244,7 +244,7 @@ const Chat = (window.Chat = {
     else if (m.kind === 'makeup') b = `<span class="h">🤗</span>${h(m.body || '')}`;
     else b = `<span class="tx">${this.linked(m.body)}</span>`;
     const qm = m.reply_to && (byId[m.reply_to] || this.qs[m.reply_to]);
-    return { k: 'm' + m.id, id: m.id, cls, b, q: qm ? `<div class="quote" data-to="${m.reply_to}">${h(this.preview(qm))}</div>` : '',
+    return { k: 'm' + m.id, id: m.id, cls, b, q: qm ? `<div class="quote" dir="auto" data-to="${m.reply_to}">${h(this.preview(qm))}</div>` : '',
       m: m._fail ? `<span class="nosend">${t('notSent')}</span>` : `${m.pinned ? I('pin', 11) : ''}${U.fmtTime(m.created_at)} ${mine ? this.ticks(m) : ''}`, r: reacts.length ? `<div class="reacts">${reacts.map(h).join('')}</div>` : '' };
   },
 
@@ -500,8 +500,9 @@ const Chat = (window.Chat = {
       let tm;
       q.oninput = () => { clearTimeout(tm); tm = setTimeout(async () => {
         const v = q.value.trim(); if (v.length < 2) return ($('#sr', s).innerHTML = '');
+        const part = (b) => { const at = b.toLowerCase().indexOf(v.toLowerCase()), from = at > 80 ? b.lastIndexOf(' ', at - 25) + 1 : 0; return (from ? '… ' : '') + U.short(b.slice(from), 120); }; // the found word is always in sight
         const { data } = await U.sb.from('messages').select('id, body, created_at, sender').eq('kind', 'text').eq('deleted', false).ilike('body', `%${v}%`).order('created_at', { ascending: false }).limit(40);
-        $('#sr', s).innerHTML = (data || []).length ? data.map((m) => `<button data-id="${m.id}" data-at="${m.created_at}"><bdi>${h(m.body.slice(0, 120))}</bdi><div class="muted"><bdi>${m.sender === U.uid ? t('you') : h(U.partnerName())}</bdi> · ${U.fmtDate(m.created_at)}</div></button>`).join('') : `<div class="muted center">${t('noResults')}</div>`;
+        $('#sr', s).innerHTML = (data || []).length ? data.map((m) => `<button data-id="${m.id}" data-at="${m.created_at}"><bdi>${h(part(m.body))}</bdi><div class="muted"><bdi>${m.sender === U.uid ? t('you') : h(U.partnerName())}</bdi> · ${U.fmtDate(m.created_at)}</div></button>`).join('') : `<div class="muted center">${t('noResults')}</div>`;
         $$('[data-id]', s).forEach((b) => (b.onclick = async () => {
           close(); this.goTo(+b.dataset.id, b.dataset.at);
         }));

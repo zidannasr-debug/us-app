@@ -31,10 +31,7 @@ const Viewer = (window.Viewer = {
     const sh = $('[data-a="share"]', el);
     if (P.UsNative) sh.classList.remove('hidden');
     else if (!vid && navigator.canShare) try { const b = await (await fetch(url)).blob(), f = new File([b], 'us.jpg', { type: b.type || 'image/jpeg' }); if (navigator.canShare({ files: [f] })) { this._f = f; sh.classList.remove('hidden'); } } catch (e) {}
-    if (!vid) return this.zoom(stage, pic, el, close);
-    // over a video the buttons step aside after a moment; a touch brings them back
-    let hide = null; const show = () => { el.classList.remove('bare'); clearTimeout(hide); hide = setTimeout(() => el.classList.add('bare'), 3200); };
-    el.addEventListener('pointerdown', show); show();
+    if (!vid) this.zoom(stage, pic, el, close);
   },
   async share(url, path, b) {
     b.disabled = true;

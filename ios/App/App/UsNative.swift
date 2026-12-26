@@ -9,6 +9,7 @@ import Network
 // feed the widget, and ring like a real phone call (UsCalls.swift). The page calls it as Capacitor.Plugins.UsNative
 
 private final class Once { var done = false }
+private final class Told { var at = -1.0 }
 
 class MainViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
@@ -34,6 +35,7 @@ public class UsNative: CAPPlugin, CAPBridgedPlugin {
     ]
     private var pickCall: CAPPluginCall?
     private var progress: Timer?
+    private var working = false // something was chosen and is being prepared
 
     override public func load() {
         UsCalls.shared.plugin = self
@@ -54,7 +56,12 @@ public class UsNative: CAPPlugin, CAPBridgedPlugin {
     @objc func pick(_ call: CAPPluginCall) {
         let camera = call.getString("source") == "camera"
         DispatchQueue.main.async {
-            guard self.pickCall == nil, let vc = self.bridge?.viewController else { call.reject("busy"); return }
+            guard let vc = self.bridge?.viewController else { call.reject("busy"); return }
+            if let old = self.pickCall {
+                // still choosing, or still making the last video smaller
+                if vc.presentedViewController != nil || self.working { call.reject("busy"); return }
+                old.reject("cancelled")
+            }
             self.emptyTemp()
             self.pickCall = call
             if camera, UIImagePickerController.isSourceTypeAvailable(.camera) {
@@ -78,10 +85,10 @@ public class UsNative: CAPPlugin, CAPBridgedPlugin {
         }
     }
     private func done(_ data: [String: Any]) {
-        DispatchQueue.main.async { self.progress?.invalidate(); self.progress = nil; self.pickCall?.resolve(data); self.pickCall = nil }
+        DispatchQueue.main.async { self.progress?.invalidate(); self.progress = nil; self.working = false; self.pickCall?.resolve(data); self.pickCall = nil }
     }
     private func fail(_ why: String) {
-        DispatchQueue.main.async { self.progress?.invalidate(); self.progress = nil; self.pickCall?.reject(why); self.pickCall = nil }
+        DispatchQueue.main.async { self.progress?.invalidate(); self.progress = nil; self.working = false; self.pickCall?.reject(why); self.pickCall = nil }
     }
     private func tell(_ p: Double) { notifyListeners("pickProgress", data: ["p": p]) }
 
@@ -102,22 +109,103 @@ public class UsNative: CAPPlugin, CAPBridgedPlugin {
         done(["kind": "image", "path": u.absoluteString])
     }
 
-    // 720p for a short video, smaller for a long one: the server takes files up to 50 MB
+    // ---------- making a video light ----------
+    // 720p at about 2.5 megabits a second, less for a long one: it looks good on a phone, goes up quickly on a weak
+    // connection, and always fits the 50 MB the server takes for one file
     private func shrink(_ input: URL) {
         let asset = AVURLAsset(url: input)
         let secs = CMTimeGetSeconds(asset.duration)
-        guard secs.isFinite, secs > 0, !asset.tracks(withMediaType: .video).isEmpty else { return fail("video") }
+        guard secs.isFinite, secs > 0, let track = asset.tracks(withMediaType: .video).first else { return fail("video") }
         if secs > 300 { return fail("too long") }
-        var presets = [AVAssetExportPreset640x480, AVAssetExportPresetMediumQuality]
-        if secs <= 120 { presets.insert(AVAssetExportPreset960x540, at: 0) }
-        if secs <= 55 { presets.insert(AVAssetExportPreset1280x720, at: 0) }
-        export(asset, secs, presets)
+        let bits = min(2_500_000, 352_000_000 / secs - 110_000)
+        // a video that is light already (one that came from WhatsApp, say) goes as it is
+        let codec = track.formatDescriptions.first.map { CMFormatDescriptionGetMediaSubType($0 as! CMFormatDescription) }
+        if codec == kCMVideoCodecType_H264, max(track.naturalSize.width, track.naturalSize.height) <= 1300, Double(track.estimatedDataRate) < bits * 1.25 {
+            return export(asset, secs, [AVAssetExportPresetPassthrough]) { self.encode(asset, secs, bits) }
+        }
+        encode(asset, secs, bits)
     }
-    private func export(_ asset: AVURLAsset, _ secs: Double, _ presets: [String]) {
-        guard let preset = presets.first else { return fail("too big") }
+    private func size(_ f: URL) -> Int { ((try? FileManager.default.attributesOfItem(atPath: f.path))?[.size] as? NSNumber)?.intValue ?? 0 }
+    private var biggest: Int { 47 * 1024 * 1024 }
+
+    // frame by frame, so we choose how heavy it gets
+    private func encode(_ asset: AVURLAsset, _ secs: Double, _ bits: Double) {
+        let ready = [AVAssetExportPreset960x540, AVAssetExportPreset640x480, AVAssetExportPresetMediumQuality]
+        let plainWay = { self.export(asset, secs, ready) { self.fail("video") } } // the phone's own presets, if our way doesn't work
+        let look = AVMutableVideoComposition(propertiesOf: asset) // the right way up
+        // HDR from a new iPhone becomes ordinary colours that look right on every screen
+        look.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+        look.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+        look.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+        if CMTimeGetSeconds(look.frameDuration) < 0.0325 { look.frameDuration = CMTime(value: 1, timescale: 30) }
+        let full = look.renderSize
+        let k = min(1, (bits > 1_500_000 ? 1280 : 960) / max(full.width, full.height, 1))
+        let w = Int(full.width * k / 2) * 2, h = Int(full.height * k / 2) * 2
+        let out = temp("video-\(UUID().uuidString).mp4")
+        guard w > 0, h > 0, let reader = try? AVAssetReader(asset: asset), let writer = try? AVAssetWriter(outputURL: out, fileType: .mp4) else { return plainWay() }
+
+        let frames = AVAssetReaderVideoCompositionOutput(videoTracks: asset.tracks(withMediaType: .video), videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+        frames.videoComposition = look
+        frames.alwaysCopiesSampleData = false
+        let picture = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h, AVVideoScalingModeKey: AVVideoScalingModeResizeAspectFill,
+            AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: Int(bits), AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel, AVVideoMaxKeyFrameIntervalDurationKey: 2] as [String: Any]
+        ])
+        picture.expectsMediaDataInRealTime = false
+        guard reader.canAdd(frames), writer.canAdd(picture) else { return plainWay() }
+        reader.add(frames)
+        writer.add(picture)
+
+        var sound: (AVAssetReaderOutput, AVAssetWriterInput)?
+        if let t = asset.tracks(withMediaType: .audio).first {
+            let from = AVAssetReaderTrackOutput(track: t, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsFloatKey: false, AVLinearPCMIsNonInterleaved: false])
+            let to = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 96_000])
+            to.expectsMediaDataInRealTime = false
+            guard reader.canAdd(from), writer.canAdd(to) else { return plainWay() }
+            reader.add(from)
+            writer.add(to)
+            sound = (from, to)
+        }
+        writer.shouldOptimizeForNetworkUse = true
+        guard reader.startReading(), writer.startWriting() else { reader.cancelReading(); return plainWay() }
+        writer.startSession(atSourceTime: .zero)
+
+        let both = DispatchGroup(), told = Told()
+        pump(frames, picture, "picture", both) { at in
+            if at - told.at > secs / 40 { told.at = at; self.tell(min(0.99, at / secs)) }
+        }
+        if let (from, to) = sound { pump(from, to, "sound", both) }
+        both.notify(queue: .global(qos: .userInitiated)) {
+            guard reader.status == .completed, writer.status == .writing else { reader.cancelReading(); writer.cancelWriting(); return plainWay() }
+            writer.finishWriting {
+                guard writer.status == .completed else { return plainWay() }
+                if self.size(out) > self.biggest { try? FileManager.default.removeItem(at: out); return self.encode(asset, secs, bits * 0.75) }
+                self.cover(out, secs)
+            }
+        }
+    }
+    private func pump(_ from: AVAssetReaderOutput, _ to: AVAssetWriterInput, _ name: String, _ group: DispatchGroup, _ seen: ((Double) -> Void)? = nil) {
+        group.enter()
+        let over = Once()
+        to.requestMediaDataWhenReady(on: DispatchQueue(label: "us." + name)) {
+            while !over.done && to.isReadyForMoreMediaData {
+                if let b = from.copyNextSampleBuffer(), to.append(b) {
+                    seen?(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(b)))
+                } else {
+                    over.done = true
+                    to.markAsFinished()
+                    group.leave()
+                }
+            }
+        }
+    }
+
+    private func export(_ asset: AVURLAsset, _ secs: Double, _ presets: [String], _ orElse: @escaping () -> Void) {
+        guard let preset = presets.first else { return orElse() }
         let rest = Array(presets.dropFirst())
         let out = temp("video-\(UUID().uuidString).mp4")
-        guard let s = AVAssetExportSession(asset: asset, presetName: preset), s.supportedFileTypes.contains(.mp4) else { return export(asset, secs, rest) }
+        guard let s = AVAssetExportSession(asset: asset, presetName: preset), s.supportedFileTypes.contains(.mp4) else { return export(asset, secs, rest, orElse) }
         s.outputURL = out
         s.outputFileType = .mp4
         s.shouldOptimizeForNetworkUse = true
@@ -126,9 +214,7 @@ public class UsNative: CAPPlugin, CAPBridgedPlugin {
             self.progress = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self, weak s] _ in if let s = s { self?.tell(Double(s.progress)) } }
         }
         s.exportAsynchronously {
-            guard s.status == .completed else { return rest.isEmpty ? self.fail("video") : self.export(asset, secs, rest) }
-            let size = ((try? FileManager.default.attributesOfItem(atPath: out.path))?[.size] as? NSNumber)?.intValue ?? 0
-            if size > 47 * 1024 * 1024 { try? FileManager.default.removeItem(at: out); return self.export(asset, secs, rest) }
+            guard s.status == .completed, self.size(out) <= self.biggest else { try? FileManager.default.removeItem(at: out); return self.export(asset, secs, rest, orElse) }
             self.cover(out, secs)
         }
     }
@@ -238,6 +324,7 @@ extension UsNative: PHPickerViewControllerDelegate, UIImagePickerControllerDeleg
     public func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
         guard let item = results.first?.itemProvider else { return fail("cancelled") }
+        working = true
         if item.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
             tell(0)
             item.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, _ in
@@ -258,6 +345,7 @@ extension UsNative: PHPickerViewControllerDelegate, UIImagePickerControllerDeleg
 
     public func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
         picker.dismiss(animated: true)
+        working = true
         if let url = info[.mediaURL] as? URL { tell(0); DispatchQueue.global(qos: .userInitiated).async { self.shrink(url) } }
         else if let img = info[.originalImage] as? UIImage { DispatchQueue.global(qos: .userInitiated).async { self.photo(img) } }
         else { fail("load") }

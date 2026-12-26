@@ -52,6 +52,7 @@ const U = (window.U = {
     this.applyTheme(); try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.theme() === 'auto' && this.applyTheme()); } catch (e) {}
     addEventListener('online', () => { this.netPill(); if (this._off) location.reload(); else if (this.uid) { this.connect(); this.emitLocal('resume'); this.refreshUnread(); } });
     addEventListener('offline', () => this.netPill());
+    this.photoGuard();
     // sound stops when the phone locks or a call comes in: wake it with the next touch
     addEventListener('pointerdown', () => this._ac && this._ac.state !== 'running' && this.ac(), { passive: true });
     // a saved login opens the app; with no internet it says so, and never falls back to the login page
@@ -422,10 +423,19 @@ const U = (window.U = {
   async fillMedia(root) {
     await Promise.all($$('[data-media]', root).map(async (el) => {
       const url = await this.mediaUrl(el.dataset.media); if (!url) return;
-      if (el.tagName === 'DIV') el.style.backgroundImage = `url("${url}")`; else el.src = url;
-      el.removeAttribute('data-media');
+      if (el.tagName === 'DIV') el.style.backgroundImage = `url("${url}"), linear-gradient(180deg,#a5abb7,#858a95)`; else el.src = url;
+      el.dataset.p = el.dataset.media; el.removeAttribute('data-media');
     }));
   },
+  // a photo that can't load (no internet, an old link) shows a quiet frame instead of the phone's broken-picture sign,
+  // and is tried again with a new link when the internet is back
+  photoGuard() {
+    document.addEventListener('error', (e) => { const i = e.target; if (i.tagName !== 'IMG' || !i.dataset.p) return; i.classList.add('noimg'); delete this.mediaCache[i.dataset.p]; if (this._mc) delete this._mc[i.dataset.p]; }, true);
+    document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG') e.target.classList.remove('noimg'); }, true);
+    this.on('resume', () => { const l = $$('img.noimg'); l.forEach((i) => (i.dataset.media = i.dataset.p)); if (l.length) this.fillMedia(document); });
+  },
+  // a long text, cut after a whole word
+  short(s, n) { const a = [...String(s || '').replace(/\s+/g, ' ').trim()]; return a.length <= n ? a.join('') : a.slice(0, n).join('').replace(/\s+\S*$/, '') + '…'; },
   async copy(text) {
     let ok = true;
     try { await navigator.clipboard.writeText(text); } catch (e) { // not allowed or not there: the old way
@@ -768,7 +778,7 @@ U.screens.profile = async (v) => {
     <div class="foot">${t('nickname')}</div>
     <button class="btn" id="sv" style="margin-top:14px">${t('save')}</button>
     <h2>${t('mood')}</h2>
-    <div class="emojis" style="flex-wrap:wrap;border-radius:12px">${moods.map((m) => `<button data-m="${m}" style="padding:2px 4px;${me.mood === m ? 'background:var(--fill2);border-radius:10px' : ''}">${m}</button>`).join('')}</div>
+    <div class="emojis moods">${moods.map((m) => `<button data-m="${m}" style="padding:2px 4px;${me.mood === m ? 'background:var(--fill2);border-radius:10px' : ''}">${m}</button>`).join('')}</div>
     <div class="group">
       <button class="cell" id="nt">${sq('bell', 'red')}<span class="grow">${t('notifications')}</span><span class="val">${push ? '✓' : t('enableNotif')}</span></button>
       <button class="cell" id="pin">${sq('lock', 'blue')}<span class="grow">${t('lock')}</span><span class="val">${localStorage.getItem('us_pin') ? '✓' : ''}</span></button>
