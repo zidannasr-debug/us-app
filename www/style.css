@@ -953,7 +953,7 @@ button, button img, .avatar { -webkit-touch-callout: none; }
 .adv-count { font-size: 44px; font-weight: 900; font-variant-numeric: tabular-nums; }
 .adv-tapbtn { width: 170px; height: 170px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ff7a9a, #ff2d55 60%, #b0123a); color: #fff; font-weight: 900; font-size: 18px; box-shadow: 0 10px 0 #8a0e2e, 0 16px 30px rgba(0,0,0,.35); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .adv-tapbtn:active { transform: translateY(6px); box-shadow: 0 4px 0 #8a0e2e, 0 8px 18px rgba(0,0,0,.3); }
-.adv-ev { position: absolute; z-index: 5; display: flex; align-items: center; gap: 6px; background: linear-gradient(135deg, #ffd60a, #ff9f0a); color: #3a2400; border-radius: 18px; padding: 7px 12px 7px 9px; font-size: 13px; box-shadow: 0 6px 16px rgba(255,159,10,.5); animation: advEv 1.6s ease-in-out infinite; white-space: nowrap; }
+.adv-ev { position: absolute; z-index: 1; display: flex; align-items: center; gap: 6px; background: linear-gradient(135deg, #ffd60a, #ff9f0a); color: #3a2400; border-radius: 18px; padding: 7px 12px 7px 9px; font-size: 13px; box-shadow: 0 6px 16px rgba(255,159,10,.5); animation: advEv 1.6s ease-in-out infinite; white-space: nowrap; }
 .adv-ev span { font-size: 20px; }
 @keyframes advEv { 0%,100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-6px) scale(1.06); } }
 .shop-grid button.advlock { opacity: .6; }
